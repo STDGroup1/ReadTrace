@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" fill="none" role="img" aria-label="小迹 · 欢迎">
+  <defs>
+    <filter id="dw-soft" x="-40%" y="-200%" width="180%" height="500%"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="dw-soft2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.4"/></filter>
+  </defs>
+
+  <ellipse cx="240" cy="404" rx="116" ry="15" fill="#C4B294" opacity=".5" filter="url(#dw-soft)"/>
+
+  <g transform="rotate(-10 240 260)">
+    <!-- 薄荷绿书签：保住品牌绿 -->
+    <g id="xj-ribbon">
+      <path d="M126 88L170 100L150 196L108 184Z" fill="#9CC7B4"/>
+    </g>
+
+    <!-- 一笔迹：单独成组，不跟着折角一起抖 -->
+    <g id="xj-brush">
+      <path d="M226 148C228 108 252 80 292 70" stroke="#1B1916" stroke-width="26" stroke-linecap="round" fill="none"/>
+      <path d="M292 70C306 66 318 58 326 46" stroke="#1B1916" stroke-width="15" stroke-linecap="round" fill="none"/>
+    </g>
+
+    <!-- 小手：藏在纸页左后侧，挥手时只露一点 -->
+    <g id="xj-right-hand">
+      <ellipse cx="104" cy="338" rx="36" ry="28" fill="#EFE5D0" transform="rotate(-16 104 338)"/>
+      <ellipse cx="132" cy="315" rx="16" ry="14" fill="#EFE5D0" transform="rotate(-16 132 315)"/>
+    </g>
+
+    <!-- 纸页本体 -->
+    <path d="M194 140H286Q370 140 370 224V302Q370 386 286 386H194Q110 386 110 302V224Q110 140 194 140Z" fill="#FBF4E4"/>
+
+    <!-- 折角：单独成组，login-motion.js 的抖动只作用于它 -->
+    <g id="xj-page-corners">
+      <path d="M292 140L370 218H300Q292 218 292 210Z" fill="#E7DCC4"/>
+    </g>
+
+    <g id="xj-eyes">
+      <ellipse cx="192" cy="260" rx="8" ry="24" fill="#1B1916"/>
+      <ellipse cx="288" cy="260" rx="8" ry="24" fill="#1B1916"/>
+    </g>
+    <ellipse cx="164" cy="300" rx="25" ry="14" fill="#F2A0A6" opacity=".95" filter="url(#dw-soft2)"/>
+    <ellipse cx="316" cy="300" rx="25" ry="14" fill="#F2A0A6" opacity=".95" filter="url(#dw-soft2)"/>
+  </g>
+</svg>

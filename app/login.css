@@ -1,0 +1,576 @@
+/* app.js remains the sole owner of authentication state. */
+:is(#obd, #authSheet, #launch) {
+  --lm-bg: #f5f6f5;
+  --lm-surface: #fff;
+  --lm-soft: #edf1ee;
+  --lm-ink: #172321;
+  --lm-muted: #66736d;
+  --lm-accent: #365f4f;
+  --lm-line: #dce3de;
+  --lm-rim: rgba(255, 255, 255, .9);
+  --lm-error: #b13c3c;
+  --lm-button: #172321;
+  --lm-button-ink: #fff;
+  --lm-shadow: 0 16px 48px rgba(23, 35, 33, .07);
+  color: var(--lm-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body[data-theme="dark"] :is(#obd, #authSheet, #launch) {
+  --lm-bg: #111816;
+  --lm-surface: #1c2521;
+  --lm-soft: #26332c;
+  --lm-ink: #f0f3ed;
+  --lm-muted: #a6b4aa;
+  --lm-accent: #a6c8b4;
+  --lm-line: #35453c;
+  --lm-rim: rgba(255, 255, 255, .09);
+  --lm-error: #ffaaa4;
+  --lm-button: #edf2ec;
+  --lm-button-ink: #172321;
+  --lm-shadow: 0 16px 48px rgba(0, 0, 0, .18);
+  color-scheme: dark;
+}
+
+/* Quiet, opaque gate; no blurred overlay or animated wallpaper. */
+#obd {
+  background: var(--lm-bg);
+  --sb-top: var(--lm-bg);
+  --blue: var(--lm-accent);
+  --blue-soft: var(--lm-soft);
+}
+#obd .obd-glow { background: none; }
+#obd .obd-step {
+  bottom: var(--kb-inset, 0px);
+  padding: calc(var(--safe-top, 0px) + 28px) max(24px, env(safe-area-inset-right, 0px)) calc(var(--safe-bottom, 0px) + 24px) max(24px, env(safe-area-inset-left, 0px));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding-block: 24px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--lm-line) transparent;
+  transition: transform .32s cubic-bezier(.2, .75, .25, 1), opacity .24s ease;
+}
+#obd .obd-col {
+  flex: 0 0 auto;
+  min-height: auto;
+  max-width: 368px;
+  margin-block: auto;
+}
+#obd .obd-col > * { flex-shrink: 0; }
+#obd .obd-step:not(.is-on) { visibility: hidden; }
+#obd:not(.is-open) .obd-step { pointer-events: none; }
+#obd .obd-step.is-on .obd-anim { animation: none; }
+#obd .obd-h {
+  font-size: calc(28px * var(--fsm, 1));
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -.8px;
+  color: var(--lm-ink);
+}
+#obd .obd-sub {
+  margin-top: 10px;
+  color: var(--lm-muted);
+  font-size: calc(13px * var(--fsm, 1));
+  line-height: 1.75;
+  text-wrap: pretty;
+}
+#obd :is(#obTitle, #obSub) { text-align: center; }
+#obd #obSub { margin: 8px auto 8px; max-width: 32ch; }
+
+/* The original .obd-brand is moved into this one brand signature, not duplicated. */
+:is(#obd, #authSheet) .lm-hero { position: relative; margin-bottom: 10px; }
+:is(#obd, #authSheet) .lm-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: fit-content;
+  margin: 0 auto;
+}
+#obd .obd-brand,
+#authSheet .lm-brand-icon {
+  position: static;
+  display: block;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  border-radius: 0;
+  object-fit: contain;
+  filter: none;
+  box-shadow: none;
+}
+:is(#obd, #authSheet) .lm-wordmark {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: .06em;
+  line-height: 1.4;
+  color: var(--lm-ink);
+}
+:is(#obd, #authSheet) .lm-wordmark small {
+  color: var(--lm-muted);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: .025em;
+}
+:is(#obd, #authSheet) .lm-scene {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 180px;
+  margin: 12px auto 0;
+  pointer-events: none;
+}
+/* 旧形象配过两层道具：玻璃台座（::before）+ 斜环（::after）。新形象是扁平贴纸，
+   自带底部柔影，这两层道具叠上去只会读成「白盘子」，已撤掉。 */
+:is(#obd, #authSheet) .lm-rise {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+:is(#obd, #authSheet) .lm-mascot {
+  width: 190px;
+  height: 190px;
+  flex: none;
+  transition: transform .24s ease;
+}
+:is(#obd, #authSheet) .lm-mascot > svg { fill: none; }
+:is(#obd, #authSheet) .lm-mascot > :is(img, svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  object-fit: contain;
+}
+:is(#obd, #authSheet) [data-xj-part="hand"] {
+  transform-box: fill-box;
+  transform-origin: 25% 85%;
+}
+:is(#obd, #authSheet) [data-xj-part="pages"] {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+:is(#obd, #authSheet) [data-xj-part="eyes"] {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform .2s ease;
+}
+:is(#obd, #authSheet) .lm-scene[data-lm-focus="input"] .lm-mascot { transform: translateY(2px) rotate(-1deg); }
+:is(#obd, #authSheet) .lm-scene[data-lm-focus="password"] .lm-mascot { transform: translateY(3px) rotate(2deg); }
+:is(#obd, #authSheet) .lm-scene[data-lm-focus="password"] [data-xj-part="eyes"] { transform: scaleY(.12); }
+#obd[data-lm-mode="register"] .lm-hero .lm-scene,
+#obd[data-lm-mode="recover"] .lm-hero .lm-scene,
+#obd[data-lm-device="true"] .lm-hero .lm-scene { height: 130px; margin-top: 5px; }
+#obd[data-lm-mode="register"] .lm-hero .lm-mascot,
+#obd[data-lm-mode="recover"] .lm-hero .lm-mascot,
+#obd[data-lm-device="true"] .lm-hero .lm-mascot { width: 148px; height: 148px; }
+
+/* Field height and label contrast stay independent of the decoration. */
+#obd .obd-field,
+#authSheet .auth-field {
+  display: block;
+  flex: none;
+  min-height: 0;
+  max-height: none;
+  overflow: visible;
+  margin-top: 16px;
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+#obd .obd-field > span,
+#authSheet .lm-field-label {
+  display: block;
+  margin: 0 2px 7px;
+  color: var(--lm-muted);
+  font-size: calc(12px * var(--fsm, 1));
+  font-weight: 500;
+  line-height: 1.35;
+}
+#obd .obd-field:focus-within > span,
+#authSheet .auth-field:focus-within .lm-field-label { color: var(--lm-accent); }
+#obd .obd-field input,
+#authSheet .auth-field input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 52px;
+  min-height: 52px;
+  padding-inline: 16px;
+  border: 1px solid var(--lm-line);
+  border-radius: 15px;
+  background: var(--lm-surface);
+  color: var(--lm-ink);
+  caret-color: var(--lm-accent);
+  font-size: max(16px, calc(16px * var(--fsm, 1)));
+  line-height: normal;
+  box-shadow: inset 0 1px 0 var(--lm-rim);
+  outline: none;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+#obd .obd-field input:focus {
+  background: var(--lm-surface);
+  border-color: var(--lm-accent);
+  box-shadow: 0 0 0 3px var(--lm-soft);
+}
+#obd .obd-field input::placeholder,
+#authSheet .auth-field input::placeholder { color: var(--lm-muted); opacity: .8; }
+#obd #obRc,
+#authSheet #authRc { font-size: max(16px, calc(16px * var(--fsm, 1))); letter-spacing: 0; }
+#obd .obd-err,
+#authSheet .auth-err {
+  margin-top: 8px;
+  min-height: 18px;
+  color: var(--lm-error);
+  font-size: calc(12px * var(--fsm, 1));
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+#obd .obd-btn,
+#authSheet :is(.auth-submit, .auth-devbtn),
+#launch .launch-btn {
+  height: 52px;
+  min-height: 52px;
+  flex: none;
+  margin-top: 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--lm-button);
+  color: var(--lm-button-ink);
+  font-size: calc(15px * var(--fsm, 1));
+  font-weight: 600;
+  letter-spacing: .02em;
+  box-shadow: 0 4px 12px rgba(23, 35, 33, .08);
+  transition: transform .18s ease, opacity .18s ease, background .18s ease;
+}
+#obd .obd-btn:active:not(:disabled),
+#authSheet :is(.auth-submit, .auth-devbtn):active:not(:disabled) { transform: scale(.985); }
+#obd .obd-btn:disabled,
+#authSheet :is(.auth-submit, .auth-devbtn):disabled {
+  background: var(--lm-soft);
+  color: var(--lm-muted);
+  border-color: var(--lm-line);
+  opacity: .72;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+#obd .obd-btn.is-alt:not(:disabled) {
+  background: var(--lm-surface);
+  color: var(--lm-ink);
+  border-color: var(--lm-line);
+  box-shadow: none;
+}
+#obd .obd-links,
+#authSheet .auth-links {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 0;
+  margin-top: 10px;
+}
+#obd .obd-link,
+#authSheet .auth-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  max-height: none;
+  margin: 0;
+  padding: 6px 0;
+  color: var(--lm-accent);
+  font-size: calc(12.5px * var(--fsm, 1));
+  line-height: 1.6;
+  font-weight: 550;
+  text-align: left;
+  overflow: visible;
+  transition: opacity .18s ease;
+}
+#obd #obToLogin,
+#authSheet #authToLogin { margin-inline: auto; }
+#obd .obd-tiny {
+  margin-top: 22px;
+  padding-top: 0;
+  color: var(--lm-muted);
+  font-size: calc(11px * var(--fsm, 1));
+  line-height: 1.85;
+  text-wrap: pretty;
+}
+#obd .obd-tinylink {
+  color: var(--lm-accent);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#obd .obd-dev,
+#authSheet .auth-dev { margin-top: 16px; max-height: none; overflow: visible; }
+#obd .obd-devbtn,
+#authSheet .auth-devbtn { margin-top: 0; }
+#obd :is(.obd-devmail, .obd-devsep),
+#authSheet .auth-devmail { color: var(--lm-muted); overflow-wrap: anywhere; }
+#obd .obd-devsep i { background: var(--lm-line); }
+:is(#obd, #authSheet) button:focus-visible {
+  outline: 2px solid var(--lm-accent);
+  outline-offset: 4px;
+}
+/* Explicitly restore hidden even where the legacy stylesheet animates its height. */
+#obd [hidden], #authSheet [hidden] { display: none !important; }
+
+/* Secondary account card. Keep the existing root/safe-area/keyboard coordinates. */
+#authSheet {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: calc(var(--safe-top, 0px) + 16px) 18px calc(var(--safe-bottom, 0px) + var(--kb-inset, 0px) + 16px);
+}
+#authSheet .auth-mask {
+  background: rgba(12, 24, 18, .4);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+#authSheet .auth-panel {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  translate: none;
+  box-sizing: border-box;
+  flex: none;
+  width: 100%;
+  max-width: 368px;
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  margin: 0;
+  padding: 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding-block: 24px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--lm-line) transparent;
+  background: var(--lm-surface);
+  border: 1px solid var(--lm-line);
+  border-radius: 28px;
+  box-shadow: 0 24px 80px rgba(12, 24, 18, .2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transform: translateY(12px) scale(.985);
+  transition: transform .28s cubic-bezier(.2, .75, .25, 1), opacity .2s ease;
+}
+#authSheet.is-open .auth-panel { transform: none; opacity: 1; }
+#authSheet .auth-panel > * { animation: none; }
+/* The native button/label remain intact: a 44px hit area around a 32px circle. */
+#authSheet .auth-close {
+  z-index: 2;
+  top: 14px;
+  right: 14px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--lm-soft) 16px, transparent 16.5px);
+  color: var(--lm-muted);
+  box-shadow: none;
+  font-size: 0;
+}
+#authSheet .auth-close::before,
+#authSheet .auth-close::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 13px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  pointer-events: none;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+#authSheet .auth-close::after { transform: translate(-50%, -50%) rotate(-45deg); }
+#authSheet .auth-close:active { transform: scale(.96); }
+#authSheet .lm-hero { margin: 0 0 16px; min-height: 56px; padding-right: 128px; display: flex; align-items: center; }
+#authSheet .lm-brand { margin: 0; gap: 7px; }
+#authSheet .lm-brand-icon { width: 26px; height: 26px; }
+#authSheet .lm-wordmark { flex-direction: column; gap: 0; font-size: 16px; }
+#authSheet .lm-wordmark small { font-size: 9px; }
+#authSheet .lm-scene { position: absolute; right: 44px; top: -10px; width: 84px; height: 78px; margin: 0; }
+#authSheet .lm-mascot { width: 88px; height: 88px; }
+#authSheet .lm-scene::before { width: 69px; height: 22px; bottom: 0; }
+#authSheet .lm-scene::after { display: none; }
+#authSheet .auth-title {
+  margin: 0;
+  color: var(--lm-ink);
+  font-size: calc(22px * var(--fsm, 1));
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -.5px;
+  overflow-wrap: anywhere;
+}
+#authSheet .auth-title { padding-right: 36px; }
+#authSheet .auth-sub {
+  margin: 8px 0 0;
+  padding: 0;
+  max-width: none;
+  color: var(--lm-muted);
+  font-size: calc(13px * var(--fsm, 1));
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+#authSheet .auth-field {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+#authSheet .auth-field input {
+  padding: 0 16px;
+  border-color: transparent;
+  border-radius: 14px;
+  background: var(--lm-soft);
+  box-shadow: none;
+  scroll-margin-block: 24px;
+}
+#authSheet .auth-field input:is(:focus, :focus-visible) {
+  outline: none;
+  outline-offset: 0;
+  border-color: var(--lm-accent);
+  box-shadow: 0 0 0 3px var(--lm-soft);
+}
+#authSheet .auth-err:empty { display: none; }
+#authSheet .auth-ok {
+  margin-top: 16px;
+  padding: 16px;
+  background: var(--lm-soft);
+  border: 1px solid var(--lm-line);
+  border-radius: 16px;
+  color: var(--lm-ink);
+  line-height: 1.75;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+#authSheet .auth-ok b { font-size: calc(15px * var(--fsm, 1)); user-select: text; -webkit-user-select: text; }
+#authSheet .auth-submit {
+  height: auto;
+  min-height: 52px;
+  margin-top: 24px;
+  padding: 12px 16px;
+  font-size: calc(15px * var(--fsm, 1));
+  line-height: 1.5;
+  box-shadow: none;
+}
+#authSheet .auth-devbtn {
+  height: auto;
+  min-height: 48px;
+  padding: 12px 16px;
+  line-height: 1.5;
+}
+#authSheet .auth-devbtn:not(:disabled) {
+  border-color: var(--lm-line);
+  background: var(--lm-soft);
+  color: var(--lm-ink);
+  box-shadow: none;
+}
+#authSheet .auth-links { margin-top: 8px; justify-content: center; column-gap: 12px; }
+#authSheet .auth-links:not(:has(> .auth-link:not([hidden]))) { display: none; }
+#authSheet .auth-link {
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--lm-muted);
+  font-size: calc(13px * var(--fsm, 1));
+  font-weight: 500;
+  line-height: 1.6;
+  text-align: center;
+  white-space: normal;
+  box-shadow: none;
+}
+#authSheet :is(.auth-submit, .auth-devbtn, .auth-link, .auth-close):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--lm-surface), 0 0 0 5px var(--lm-accent);
+}
+
+/* The rest of the genuine onboarding flow keeps its controls and state classes. */
+#obd .obd-back { width: 40px; height: 40px; margin-left: 0; background: var(--lm-soft); color: var(--lm-ink); border-radius: 50%; }
+#obd .obd-nav { min-height: 44px; margin-bottom: 26px; }
+#obd .obd-skip { min-height: 44px; color: var(--lm-accent); }
+#obd .obd-rccard { margin-top: 28px; padding: 24px 18px; background: var(--lm-surface); border-color: var(--lm-line); border-radius: 22px; box-shadow: var(--lm-shadow); }
+#obd .obd-rccard b { color: var(--lm-ink); font: 650 calc(19px * var(--fsm, 1))/1.8 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .02em; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+#obd .obd-hint { color: var(--lm-muted); font-size: calc(12px * var(--fsm, 1)); line-height: 1.7; }
+#obd .obd-nick { height: 58px; min-height: 58px; border-bottom-color: var(--lm-accent); color: var(--lm-ink); caret-color: var(--lm-accent); }
+#obd .obd-nick:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: 5px; }
+#obd .obd-avrow { flex: none; height: 210px; }
+#obd .obd-ava { background-color: var(--lm-surface); border-color: var(--lm-line); color: var(--lm-ink); box-shadow: var(--lm-shadow); }
+#obd .obd-ava.has-photo { color: transparent; }
+#obd .obd-cam { background: #365f4f; border-color: var(--lm-bg); }
+#obd .obd-art { flex: none; min-height: 215px; }
+#obd .obd-dot { display: none; }
+#obd .obd-mark { background: var(--lm-surface); border-color: var(--lm-line); box-shadow: var(--lm-shadow); }
+#obd .lm-welcome-decorated > .obd-mark { display: none; }
+#obd .lm-welcome-decorated > .lm-scene { margin: 0; }
+#obd [data-step="welcome"] :is(.obd-h, .obd-sub),
+#obd .obd-donewrap { text-align: center; }
+#obd .obd-donewrap { min-height: 250px; flex: none; }
+#obd .obd-ck :is(circle, path) { stroke: var(--lm-accent); }
+#obd:not(.is-open) *,
+#obd .obd-step:not(.is-on) *,
+#authSheet:not(.is-open) * { animation-play-state: paused !important; }
+
+/* Launch remains the existing static launch, with the new local logo. */
+#launch { background: var(--lm-bg); --sb-top: var(--lm-bg); }
+#launch .launch-art { width: 116px; height: 116px; padding: 0; }
+#launch .launch-cover { border-radius: 0; }
+#launch .launch-word { margin-top: 22px; color: var(--lm-ink); font-size: 27px; font-weight: 600; letter-spacing: 4px; text-indent: 4px; }
+#launch .launch-sub { color: var(--lm-muted); font-size: 11px; letter-spacing: 2px; text-indent: 2px; }
+#launch .launch-btn { min-width: 174px; margin-top: 38px; }
+#launch .launch-skip { bottom: calc(var(--safe-bottom, 0px) + 26px); min-height: 44px; color: var(--lm-muted); }
+#launch * { animation: none; }
+
+@media (max-height: 740px) {
+  #obd .obd-step { padding-top: calc(var(--safe-top, 0px) + 18px); padding-bottom: calc(var(--safe-bottom, 0px) + 18px); }
+  #obd .lm-hero { margin-bottom: 6px; }
+  #obd .lm-hero .lm-scene { height: 154px; margin-top: 4px; }
+  #obd .lm-hero .lm-mascot { width: 172px; height: 172px; }
+  #obd[data-lm-mode="register"] .lm-hero .lm-scene,
+  #obd[data-lm-mode="recover"] .lm-hero .lm-scene,
+  #obd[data-lm-device="true"] .lm-hero .lm-scene { height: 116px; }
+  #obd[data-lm-mode="register"] .lm-hero .lm-mascot,
+  #obd[data-lm-mode="recover"] .lm-hero .lm-mascot,
+  #obd[data-lm-device="true"] .lm-hero .lm-mascot { width: 138px; height: 138px; }
+  #obd .obd-field { margin-top: 12px; }
+  #obd .obd-links { margin-top: 4px; }
+  #obd .obd-tiny { margin-top: 14px; }
+}
+@media (max-width: 380px) {
+  #obd .obd-step { padding-inline: max(22px, env(safe-area-inset-left, 0px)); }
+  #obd .obd-h { font-size: calc(26px * var(--fsm, 1)); }
+  #authSheet { padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(#obd, #authSheet, #launch),
+  :is(#obd, #authSheet, #launch) * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  :is(#obd, #authSheet) .lm-mascot,
+  :is(#obd, #authSheet) [data-xj-part="eyes"] { transform: none !important; }
+  #obd .obd-ck :is(circle, path) { stroke-dashoffset: 0; }
+}

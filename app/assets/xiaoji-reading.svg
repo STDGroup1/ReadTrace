@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" fill="none" role="img" aria-label="小迹 · 阅读">
+  <defs>
+    <filter id="dr-soft" x="-40%" y="-200%" width="180%" height="500%"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="dr-soft2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.4"/></filter>
+  </defs>
+
+  <ellipse cx="240" cy="410" rx="112" ry="14" fill="#C4B294" opacity=".5" filter="url(#dr-soft)"/>
+
+  <g transform="rotate(-3 240 250)">
+    <path d="M126 88L170 100L150 196L108 184Z" fill="#9CC7B4"/>
+    <path d="M228 150C234 114 252 96 282 88" stroke="#1B1916" stroke-width="26" stroke-linecap="round" fill="none"/>
+    <path d="M282 88C296 84 308 76 316 64" stroke="#1B1916" stroke-width="15" stroke-linecap="round" fill="none"/>
+
+    <path d="M194 140H286Q370 140 370 224V302Q370 386 286 386H194Q110 386 110 302V224Q110 140 194 140Z" fill="#FBF4E4"/>
+    <path d="M292 140L370 218H300Q292 218 292 210Z" fill="#E7DCC4"/>
+
+    <ellipse cx="192" cy="278" rx="8" ry="21" fill="#1B1916"/>
+    <ellipse cx="288" cy="278" rx="8" ry="21" fill="#1B1916"/>
+    <ellipse cx="164" cy="314" rx="25" ry="14" fill="#F2A0A6" opacity=".95" filter="url(#dr-soft2)"/>
+    <ellipse cx="316" cy="314" rx="25" ry="14" fill="#F2A0A6" opacity=".95" filter="url(#dr-soft2)"/>
+  </g>
+
+  <path d="M140 344C182 330 214 340 240 356L240 406C214 390 182 380 140 386Z" fill="#A9C9BA"/>
+  <path d="M240 356C266 340 298 330 340 344L340 386C298 380 266 390 240 406Z" fill="#8FB6A4"/>
+  <path d="M240 358L240 404" stroke="#F4EDDD" stroke-width="7" stroke-linecap="round"/>
+</svg>

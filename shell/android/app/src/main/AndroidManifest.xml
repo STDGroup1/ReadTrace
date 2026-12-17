@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+        <!-- allowBackup=false（v1.94）：WebView localStorage 里有 365 天的设备凭据
+             与会话 token —— 随系统备份迁到别的设备等于把免密入口一起搬走。
+             业务数据本来就走云同步（换机登录即回），关掉备份没有损失。 -->
+
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:name=".MainActivity"
+            android:label="@string/title_activity_main"
+            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:launchMode="singleTask"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths"></meta-data>
+        </provider>
+
+        <!-- #212 轮3：阅读提醒的闹钟接收器（到点发通知 + 排明天；BOOT_COMPLETED 重排）。
+             exported=false：BOOT_COMPLETED 是受保护广播，系统照发不误。 -->
+        <receiver android:name=".RemindReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- #214 轮4：桌面小组件（当前在读 + 计数摘要；WidgetSync.update 即时推送） -->
+        <receiver android:name=".ReportWidgetProvider" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/report_widget_info" />
+        </receiver>
+    </application>
+
+    <!-- Permissions -->
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- #240 ISBN 实时扫码：WebView getUserMedia 需要相机权限；Capacitor 负责运行时申请。 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 轻触反馈（navigator.vibrate）需要它。WebView 里的 Vibration API 在缺少该权限时
+         会静默失效：开关能打开、代码也执行了，手机就是不震 —— 从界面上看不出任何异常。
+         见 https://developer.chrome.com/docs/web-platform/vibration -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- #141「保存到手机」：API 29+ 走 MediaStore 免权限；这条只给 26-28 的老机器
+         （GallerySavePlugin 的兜底路径），29+ 不生效（maxSdkVersion 卡死）。 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- #212 轮3「阅读提醒」：Android 13+ 通知运行时权限（插件内按需弹）；开机广播把闹钟重排上 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- #218「应用内下载器」：更新包经系统 DownloadManager 下载完由本 App 拉起安装器 ——
+         Android 8+ 要求发起安装的 App 自己声明这条权限；未授予时安装器页面会先给
+         「允许安装来自此来源的应用」引导，属正常流程。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

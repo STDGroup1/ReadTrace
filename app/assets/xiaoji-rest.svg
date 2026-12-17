@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480" fill="none" role="img" aria-label="小迹 · 休息">
+  <defs>
+    <filter id="dt-soft" x="-40%" y="-200%" width="180%" height="500%"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="dt-soft2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.4"/></filter>
+  </defs>
+
+  <ellipse cx="250" cy="410" rx="112" ry="14" fill="#C4B294" opacity=".5" filter="url(#dt-soft)"/>
+
+  <g transform="rotate(18 240 270)">
+    <path d="M126 88L170 100L150 196L108 184Z" fill="#9CC7B4"/>
+    <path d="M228 150C232 118 250 100 276 94" stroke="#1B1916" stroke-width="26" stroke-linecap="round" fill="none"/>
+    <path d="M276 94C290 90 302 82 310 70" stroke="#1B1916" stroke-width="15" stroke-linecap="round" fill="none"/>
+
+    <path d="M194 140H286Q370 140 370 224V302Q370 386 286 386H194Q110 386 110 302V224Q110 140 194 140Z" fill="#FBF4E4"/>
+    <path d="M292 140L370 218H300Q292 218 292 210Z" fill="#E7DCC4"/>
+
+    <ellipse cx="192" cy="264" rx="21" ry="7.6" fill="#1B1916" transform="rotate(-9 192 264)"/>
+    <ellipse cx="288" cy="264" rx="21" ry="7.6" fill="#1B1916" transform="rotate(9 288 264)"/>
+    <ellipse cx="164" cy="302" rx="25" ry="14" fill="#F2A0A6" opacity=".95" filter="url(#dt-soft2)"/>
+    <ellipse cx="316" cy="302" rx="25" ry="14" fill="#F2A0A6" opacity=".95" filter="url(#dt-soft2)"/>
+  </g>
+
+  <g fill="#1B1916">
+    <path d="M318 146H386L318 182H386Z"/>
+    <path d="M392 100H450L392 130H450Z" opacity=".75"/>
+    <path d="M456 60H504L456 84H504Z" opacity=".5"/>
+  </g>
+</svg>

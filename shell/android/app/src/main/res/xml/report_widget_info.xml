@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #214 轮4：小组件元数据。updatePeriodMillis=30 分钟兜底自愈（真驱动是 WidgetSync.update
+     的即时推送）；2×1 起步，可横向/纵向拉伸。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp"
+    android:minHeight="56dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/report_widget_layout"
+    android:previewImage="@mipmap/ic_launcher"
+    android:description="@string/app_name"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />

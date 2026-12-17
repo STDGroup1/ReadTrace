@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <title>阅迹 · 翻页成迹</title>
+  <defs>
+    <linearGradient id="tile" x1="100" y1="28" x2="404" y2="498" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF"/><stop offset=".5" stop-color="#F0F4F1"/><stop offset="1" stop-color="#DCE7E1"/></linearGradient>
+    <linearGradient id="left" x1="135" y1="140" x2="272" y2="354" gradientUnits="userSpaceOnUse"><stop stop-color="#6B8D81"/><stop offset=".5" stop-color="#365C50"/><stop offset="1" stop-color="#203E34"/></linearGradient>
+    <linearGradient id="right" x1="374" y1="128" x2="266" y2="368" gradientUnits="userSpaceOnUse"><stop stop-color="#244E40"/><stop offset=".55" stop-color="#427360"/><stop offset="1" stop-color="#94B8A3"/></linearGradient>
+    <linearGradient id="edge" x1="291" y1="124" x2="291" y2="352" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" stop-opacity=".75"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+    <radialGradient id="light" cx="0" cy="0" r="1" gradientTransform="translate(128 80) rotate(54) scale(398 390)" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+    <filter id="shadow" x="70" y="96" width="382" height="344" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="17" stdDeviation="15" flood-color="#193A2D" flood-opacity=".16"/></filter>
+  </defs>
+  <rect x="8" y="8" width="496" height="496" rx="116" fill="url(#tile)"/>
+  <rect x="10" y="10" width="492" height="492" rx="114" fill="url(#light)" fill-opacity=".7" stroke="#FFFFFF" stroke-width="4"/>
+  <rect x="8.5" y="8.5" width="495" height="495" rx="115.5" stroke="#193A2D" stroke-opacity=".08"/>
+  <g filter="url(#shadow)">
+    <path d="M123 151C166 141 211 158 247 194V356C211 325 168 310 123 321V151Z" fill="url(#left)"/>
+    <path d="M265 192C298 155 335 138 382 130V299C334 307 299 327 265 356V192Z" fill="url(#right)"/>
+    <path d="M278 190C309 158 342 143 371 137V286C335 294 304 309 278 330V190Z" fill="url(#edge)" fill-opacity=".19"/>
+    <path d="M131 154C171 147 210 165 240 194" stroke="#FFFFFF" stroke-opacity=".4" stroke-width="2" stroke-linecap="round"/>
+    <path d="M267 353C290 368 321 367 349 348" stroke="#365F4F" stroke-width="9" stroke-linecap="round"/>
+    <path d="M358 340L371 328" stroke="#365F4F" stroke-width="9" stroke-linecap="round"/>
+  </g>
+</svg>
