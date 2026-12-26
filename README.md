@@ -40,7 +40,7 @@ rt_users  rt_invites  rt_notes  rt_letters  rt_books  rt_booklists  rt_prefs  rt
 
 ### 第 3 步 · 部署云函数
 
-把 `cloud/functions/rt-api/` 整个目录（`index.js` / `mail.js` /
+把 `cloud/functions/rt-api/` 整个目录（`index.js` / `mail.js` / `sync.js` /
 `package.json`，外加你自己按 `version.example.json` 复制出来的 `version.json`）
 上传成一个名为 **`rt-api`** 的云函数，运行时选 **Node.js 20**，入口 `index.main`。
 

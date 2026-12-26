@@ -130,10 +130,12 @@
   --safe-bottom:0px;
   /* 软键盘遮住的高度，由 app.js 的 setupKeyboardInset() 写入；0 = 无键盘 */
   --kb-inset:0px;
-  /* 软件封面的底色（纸白 #f5f6f5，#223 现代重构起）：与启动页同值。
-     改这里必须同步重跑 gen_cover_assets.py（脚本里的 BG 常量也要一起改）。
-     本套：绿标瓷砖 logo（logo-512.png）/ 纸白底 #f5f6f5（启动页底色）。 */
-  --cover-bg:#f5f6f5;
+  /* 启动页的底色（纯白 #ffffff，2026-12-26 黑白折页标起）：与原生开屏同值。
+     改这里必须同步重跑 gen_cover_assets.py（脚本里的 BG 常量也要一起改），
+     浅色档三处同值：这里 / splash.xml / capacitor.config.json。
+     注意它现在**不再等于**页面底色（页面仍是纸白 #f5f6f5）—— 只管启动链路，别拿它当页面底色用。
+     本套：黑白折页标 logo（logo.svg / logo-512.png）/ 纯白启动底。 */
+  --cover-bg:#ffffff;
   /* #69：启动链路底色（系统开屏 → 封面 → bootveil → 主界面）。
      浅色 = 封面底色；深色 = 主界面底色 —— 用 var 引用，**不引入新的硬编码色值**
      （verify_palette 会拦 syncLaunchStatusBar 里的写死色）。 */
@@ -364,10 +366,10 @@ body[data-theme="dark"] .page{
   margin:0 -20px 0;padding:calc(20px + var(--safe-top)) 20px 16px;
   /* #222 深磨砂页头：基色换 --gl-base（烟黑半透，浅深两档都深），blur 一份不增减；
      底缘发丝线从深 stroke 换成暗玻璃的亮线 --gl-edge —— 光从暗玻璃下缘漏出来。 */
-  background-color:var(--gl-base);
+  background-color:var(--bg);
   background-image:linear-gradient(var(--gl-tint),var(--gl-tint));
-  -webkit-backdrop-filter:var(--gl-filter);
-  backdrop-filter:var(--gl-filter);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
   box-shadow:0 .5px 0 var(--gl-edge),var(--gl-fold);
   transition:background-color .4s var(--ease);
 }
@@ -3071,7 +3073,7 @@ html[data-fs="xl"]{--fsm:1.25}
    · 画自适应墨色：manifest 的 ink 由诗歌项目按左 62% 亮度 0.355 阈值测好 ——
      dark=墨字+浅 scrim / light=白字+深 scrim；画加载失败回落绿色散景，卡面不空
    · 点卡翻面（640ms rotateY）：背面暖纸面 —— 原文全文 + 白话译文**同屏两段**
-   · 换一句按钮在舞台下缘；prefers-reduced-motion 全部动效关掉直接终态
+   · #243：每天固定一首，「换一句」按钮撤下；prefers-reduced-motion 全部动效关掉直接终态
    字阶全部包 calc(*var(--fsm))（#211 轮1 的全站口径）；毛玻璃不引入。 */
 .daily{--sb-top:#c0b7a8;position:absolute;inset:0;z-index:84;display:none;place-items:center;background:#c0b7a8}
 .daily.is-open{display:grid}
@@ -3136,15 +3138,13 @@ html[data-fs="xl"]{--fsm:1.25}
 .dq-foot{display:flex;justify-content:space-between;align-items:baseline;gap:calc(12px*var(--fsm))}
 .dq-credit{font-size:calc(11px*var(--fsm));letter-spacing:.06em;color:var(--dq-ink-soft);max-width:66%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;animation:dqFadeIn 300ms cubic-bezier(.22,.61,.21,1) both;animation-delay:1s}
 @keyframes dqFadeIn{from{opacity:0}to{opacity:1}}
-.dq-swap{appearance:none;background:transparent;border:1px solid rgba(50,40,30,.35);color:#32281e;border-radius:999px;padding:calc(9px*var(--fsm)) calc(24px*var(--fsm));font-size:calc(14px*var(--fsm));letter-spacing:.12em;cursor:pointer;font-family:inherit;transition:background 160ms cubic-bezier(.22,.61,.21,1),transform 160ms cubic-bezier(.22,.61,.21,1);animation:dqFadeIn 300ms cubic-bezier(.22,.61,.21,1) both;animation-delay:1s}
-@media (hover:hover){.dq-swap:hover{background:rgba(255,255,255,.28)}}   /* #196 口径：悬停关闸，iOS 触摸不粘悬停态 */
-.dq-swap:active{transform:scale(.96)}
+/* #243：「换一句」下岗（每天固定一首），那颗按钮的整套规则随之删除。 */
 /* 窄屏（手机）：卡转竖幅 62vh —— 背面的原文+译文有地方铺（诗歌项目同款降级） */
 @media (max-width:640px){
   .dq-card{aspect-ratio:auto;min-height:62vh}
 }
 @media (prefers-reduced-motion:reduce){
-  .daily.is-open .dq-card,.dq-meta,.dq-attrib,.dq-credit,.dq-swap,.dq-fliphint,.dq-u{animation:none;opacity:1;filter:none;transform:none}
+  .daily.is-open .dq-card,.dq-meta,.dq-attrib,.dq-credit,.dq-fliphint,.dq-u{animation:none;opacity:1;filter:none;transform:none}
   .dq-drift{animation:none}
   .dq-paint{transition:none}
   .dq-flip{transition:none}

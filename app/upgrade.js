@@ -61,90 +61,61 @@
         var label = tab.querySelector(".tab-lb");
         if (label) tab.setAttribute("aria-label", label.textContent.trim());
       });
-      var sheen = document.createElement("span");
-      sheen.className = "rt-sheen";
-      var band = document.createElement("i");
-      sheen.appendChild(band);
-      bar.appendChild(sheen);
-      var lastIdx = -1;
-      var flyAnim = null;
-      var motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
-      var place = function (x) { lens.style.transform = "translateX(" + x + "px)"; };
-      var syncLens = function () {
-        var idx = 0;
-        tabs.forEach(function (t, i) { if (t.classList.contains("is-on")) idx = i; });
-        document.body.dataset.rtTab = tabs[idx].getAttribute("data-tab");
-        var x1 = idx * 44;
-        if (idx === lastIdx) { emitState(); return; }
-        var prev = lastIdx;
-        lastIdx = idx;
-        emitState();
-        var lite = document.documentElement.classList.contains("rt-lite");
-        if (prev < 0 || motionPreference.matches || lite || !lens.animate) {
-          if (flyAnim) { flyAnim.cancel(); flyAnim = null; }
-          lens.classList.remove("is-fly");
-          place(x1); return;
+      // 只有一个选中块。指针移动时直接定位，点击和松手才短暂过渡。
+      let drag=null, blockUntil=0;
+      const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+      lens.setAttribute('aria-hidden','true');
+      const selected=()=>tabs.find(t=>t.classList.contains('is-on'))||tabs[0];
+      function place(x,ms,pressed=false){
+        lens.style.transition=ms&&!reduce.matches?`transform ${ms}ms cubic-bezier(.18,.85,.25,1)`:'none';
+        lens.style.transform=`translate3d(${x}px,0,0) scale(${pressed&&!reduce.matches?'1.055,1.025':'1,1'})`;
+      }
+      function syncLens(ms=170){
+        const t=selected();document.body.dataset.rtTab=t.dataset.tab;
+        tabs.forEach(k=>k.setAttribute('aria-current',k===t?'page':'false'));
+        if(!drag)place(t.offsetLeft,ms);emitState();
+      }
+      syncLens(0);
+      const observer=new MutationObserver(()=>syncLens());
+      tabs.forEach(t=>observer.observe(t,{attributes:true,attributeFilter:['class']}));
+      function end(e,cancel){
+        const d=drag;if(!d||e.pointerId!==d.id)return;
+        drag=null;delete bar.dataset.tracking;
+        tabs.forEach(t=>t.removeAttribute('data-hovered'));
+        blockUntil=performance.now()+320;
+        if(bar.hasPointerCapture(d.id))bar.releasePointerCapture(d.id);
+        if(!cancel && d.axis!=='y' && Math.abs(e.clientY-d.sy)<62 && e.clientX>=d.rect.left-24 && e.clientX<=d.rect.right+24){
+          const target=d.axis==='x'?d.nearest(e.clientX):d.t;
+          if(target!==selected())target.click();
         }
-        /* 视频1 的切页特效：透镜苏醒 → 拉伸桥接两页 → 落位收缩 + 涟漪 + 扫光 */
-        var x0 = prev * 44;
-        if (flyAnim) {
-          try { x0 = new DOMMatrixReadOnly(getComputedStyle(lens).transform).m41; } catch (e) {}
-          flyAnim.cancel(); flyAnim = null;
-          lens.classList.remove("is-fly");
-        }
-        var dir = x1 > x0 ? 1 : -1;
-        var minX = Math.min(x0, x1);
-        var span = (Math.abs(x1 - x0) + 42) / 42;
-        lens.style.transformOrigin = dir > 0 ? "left center" : "right center";
-        lens.classList.add("is-fly");
-        flyAnim = lens.animate([
-          { transform: "translateX(" + x0 + "px) scale(1,1)", offset: 0 },
-          { transform: "translateX(" + minX + "px) scale(" + span + ",.9)", offset: .38 },
-          { transform: "translateX(" + (x1 - 5 * dir) + "px) scale(1.1,1.06)", offset: .72 },
-          { transform: "translateX(" + x1 + "px) scale(1,1)", offset: 1 }
-        ], { duration: 560, easing: "cubic-bezier(.45,.05,.35,1)" });
-        flyAnim.onfinish = function () {
-          lens.classList.remove("is-fly");
-          lens.style.transformOrigin = "center";
-          place(x1);
-          if (flyAnim) { flyAnim.cancel(); flyAnim = null; }
-        };
-        var rip = document.createElement("span");
-        rip.className = "rt-rip";
-        rip.style.left = (5 + x1) + "px";
-        rip.style.top = "4px";
-        rip.style.opacity = "0";
-        bar.appendChild(rip);
-        var ra = rip.animate([
-          { transform: "scale(1)", opacity: .75 },
-          { transform: "scale(1.45)", opacity: 0 }
-        ], { duration: 520, delay: 260, easing: "cubic-bezier(.2,.6,.3,1)" });
-        ra.onfinish = function () { rip.remove(); };
-        band.animate([
-          { transform: "skewX(-18deg) translateX(0)", opacity: 0 },
-          { transform: "skewX(-18deg) translateX(60px)", opacity: 1, offset: .25 },
-          { transform: "skewX(-18deg) translateX(" + (bar.offsetWidth + 90) + "px)", opacity: 0 }
-        ], { duration: 620, easing: "cubic-bezier(.4,.1,.3,1)" });
-        var ic = tabs[idx].querySelector(".tab-ic");
-        if (ic && ic.animate) ic.animate([
-          { transform: "scale(.88)" },
-          { transform: "scale(1.08)", offset: .6 },
-          { transform: "scale(1)" }
-        ], { duration: 340, delay: 240, easing: "cubic-bezier(.34,1.4,.44,1)", fill: "backwards" });
-      };
-      syncLens();
-      new MutationObserver(syncLens).observe(bar, { subtree: true, attributes: true, attributeFilter: ["class"] });
-      bar.addEventListener("click", function () { setTimeout(syncLens, 0); });
-    }
+        syncLens(145);
+      }
+      bar.addEventListener('pointerdown',e=>{
+        if(!e.isPrimary||e.button!==0||drag)return;
+        const rect=bar.getBoundingClientRect(),factor=rect.width/bar.offsetWidth||1;
+        const centers=tabs.map(t=>t.offsetLeft+t.offsetWidth/2),width=tabs[0].offsetWidth;
+        const local=x=>(x-rect.left)/factor;
+        const nearest=x=>tabs[centers.reduce((i,v,j)=>Math.abs(v-local(x))<Math.abs(centers[i]-local(x))?j:i,0)];
+        const t=nearest(e.clientX);
+        drag={id:e.pointerId,sx:e.clientX,sy:e.clientY,lastY:e.clientY,axis:'',t,rect,local,width,centers,nearest,sc:document.querySelector('.page.is-active .shelf-scroll')||document.querySelector('.page.is-active')};
+        bar.setPointerCapture(e.pointerId);bar.dataset.tracking='press';place(t.offsetLeft,105,true);
+      });
+      bar.addEventListener('pointermove',e=>{
+        const d=drag;if(!d||e.pointerId!==d.id)return;
+        const dx=Math.abs(e.clientX-d.sx),dy=Math.abs(e.clientY-d.sy);
+        if(!d.axis && Math.max(dx,dy)>5){d.axis=dx>dy?'x':'y';bar.dataset.tracking=d.axis;if(d.axis==='y')place(selected().offsetLeft,110);}
+        if(d.axis==='y'){if(d.sc)d.sc.scrollTop+=d.lastY-e.clientY;d.lastY=e.clientY;return;}
+        if(d.axis!=='x')return;
+        const x=Math.min(d.centers[3],Math.max(d.centers[0],d.local(e.clientX)));
+        place(x-d.width/2,0,true);const near=d.nearest(e.clientX);
+        if(d.last!==near){tabs.forEach(t=>t.toggleAttribute('data-hovered',t===near));d.last=near;}
+      });
+      bar.addEventListener('pointerup',e=>end(e,false));
+      for(const name of ['lostpointercapture','pointercancel'])bar.addEventListener(name,e=>end(e,true));
+      bar.addEventListener('click',e=>{if(e.detail>0&&performance.now()<blockUntil){e.stopImmediatePropagation();e.preventDefault();}},true);
+      window.addEventListener('resize',()=>{if(drag)end({pointerId:drag.id},true);syncLens(0);});
+      if(window.ResizeObserver)new ResizeObserver(()=>{if(!drag)syncLens(0)}).observe(bar);
 
-    /* ---- 书架筛选 chips 移入内容首行 ---- */
-    var filter = document.getElementById("shelfFilter");
-    var scroll = document.getElementById("shelfScroll");
-    if (filter && scroll && filter.parentElement.classList.contains("pg-head")) {
-      var wrap = document.createElement("div");
-      wrap.className = "rt-filter";
-      wrap.appendChild(filter);
-      scroll.parentElement.insertBefore(wrap, scroll);
     }
 
     /* ---- 详情卡片：资料面 ⇄ 封面面 ---- */
@@ -224,13 +195,11 @@
     /* ---- 6 面板→卡片：关于/帮助/报告/反馈原先只能点底色收，补一枚卡面 ✕ ---- */
     [["aboutSheet", "aboutMask"], ["helpSheet", "helpMask"], ["repSheet", "repMask"], ["fbSheet", "fbMask"]].forEach(function (p) {
       var sh = document.getElementById(p[0]);
-      if (!sh || sh.querySelector(":scope > .sheet-close")) return;
+      if (!sh) return;
       var body = sh.querySelector(".sheet-body");
-      var x = document.createElement("button");
-      x.className = "sheet-close"; x.type = "button"; x.textContent = "✕";
-      x.setAttribute("aria-label", "关闭");
+      var x = sh.querySelector(":scope > .sheet-close");
+      if (!body || !x) return;
       x.addEventListener("click", function () { var m = document.getElementById(p[1]); if (m) m.click(); });
-      sh.appendChild(x);
       /* 卡高随内容变（报告长图异步加载）：✕ 钉在卡面右上角而不是跟内容滚走。
          用布局度量（offset* 不受 transform/scale 影响）算角点，入场动画期间也不会算偏；
          拖拽收起时 inline translateY 单独叠加，✕ 跟手。 */
@@ -243,10 +212,158 @@
         x.style.right = (sh.clientWidth - bl - body.offsetWidth + 10) + "px";
       }
       new MutationObserver(place).observe(sh, { attributes: true, attributeFilter: ["class"] });
-      new MutationObserver(place).observe(body, { attributes: true, attributeFilter: ["style"] });
+      /* 拉动时位移由父层共享，关闭按钮不再逐帧读取布局。 */
       if (window.ResizeObserver) new ResizeObserver(place).observe(body);
       place();
     });
     emitState();
+  });
+})();
+
+/* ===== 第一批动效接线（2026-12-25）：主题交叉淡入 + 找书 stagger/暗化 =====
+   只接观感：不读写业务数据，不改浮层层表与返回键口径。 */
+(function () {
+  "use strict";
+  function ready(fn) {
+    if (document.readyState !== "loading") fn();
+    else document.addEventListener("DOMContentLoaded", fn);
+  }
+  ready(function () {
+    var reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    /* -- 主题交叉淡入：切换瞬间铺一层旧主题底色 veil，再淡出露出新主题 -- */
+    var BG = { light: "#f5f6f5", dark: "#111816" };
+    var lastTheme = document.body.dataset.theme || "light";
+    var veil = null, veilTimer = 0;
+    new MutationObserver(function () {
+      var t = document.body.dataset.theme || "light";
+      if (t === lastTheme) return;
+      var old = lastTheme; lastTheme = t;
+      if (reduce.matches) return;
+      if (veil) { veil.remove(); veil = null; clearTimeout(veilTimer); }
+      veil = document.createElement("div");
+      veil.className = "rt-theme-veil";
+      veil.style.background = BG[old] || BG.light;
+      document.body.appendChild(veil);
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () { if (veil) veil.classList.add("is-out"); });
+      });
+      veilTimer = setTimeout(function () { if (veil) { veil.remove(); veil = null; } }, 460);
+    }).observe(document.body, { attributes: true, attributeFilter: ["data-theme"] });
+    /* -- 找书：结果分批入场 + 非命中书脊暗化 -- */
+    var box = document.getElementById("shelfFind");
+    var input = document.getElementById("shelfFindIn");
+    var list = document.getElementById("shelfFindList");
+    var grid = document.getElementById("shelfGrid");
+    if (!box || !input || !list || !grid) return;
+    var dimRaf = 0;
+    function syncDim() {
+      var q = (input.value || "").trim().toLowerCase();
+      var open = box.classList.contains("is-open");
+      var hits = {};
+      if (open && q) {
+        Array.prototype.forEach.call(list.querySelectorAll(".sf-item"), function (el) {
+          hits[el.getAttribute("data-id")] = 1;
+        });
+      }
+      Array.prototype.forEach.call(grid.querySelectorAll(".spine"), function (sp) {
+        var dim = !!(open && q) && !hits[sp.getAttribute("data-book")] &&
+          (sp.textContent || "").toLowerCase().indexOf(q) < 0;
+        sp.classList.toggle("is-dim", dim);
+      });
+    }
+    function queueDim() {
+      if (dimRaf) return;
+      dimRaf = requestAnimationFrame(function () { dimRaf = 0; syncDim(); });
+    }
+    function stagger() {
+      Array.prototype.forEach.call(list.querySelectorAll(".sf-item"), function (el, i) {
+        el.style.animationDelay = (i * 30) + "ms";
+      });
+    }
+    input.addEventListener("input", function () { stagger(); syncDim(); });
+    new MutationObserver(function () { stagger(); queueDim(); }).observe(list, { childList: true });
+    new MutationObserver(queueDim).observe(box, { attributes: true, attributeFilter: ["class"] });
+    /* 层虚拟化会增删书脊：重画后补暗化；rAF 节流避免拖动期每帧全量扫 */
+    new MutationObserver(queueDim).observe(grid, { childList: true, subtree: true });
+    syncDim();
+  });
+})();
+
+/* ===== 第三批动效接线（2026-12-25）：书脊→详情共享元素 zoom / 原有忙·完成微状态 / 近七日热条 =====
+   只接观感：热条只读存档计数，不写业务数据；FLIP 只动画 #rtCard，不碰浮层层表。 */
+(function () {
+  "use strict";
+  function ready(fn) {
+    if (document.readyState !== "loading") fn();
+    else document.addEventListener("DOMContentLoaded", fn);
+  }
+  ready(function () {
+    var reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    /* -- 8 书脊 → 详情卡：从被点书脊的矩形 zoom 进卡面 -- */
+    var lastSpineRect = null;
+    document.addEventListener("click", function (e) {
+      var sp = e.target && e.target.closest ? e.target.closest(".spine") : null;
+      if (sp) {
+        lastSpineRect = sp.getBoundingClientRect();
+        setTimeout(function () { flipTry(0); }, 0);
+      }
+    }, true);
+    var bs = document.getElementById("bookSheet");
+    var flipTry = function (n) {
+      if (!bs || !lastSpineRect || reduce.matches) return;
+      if (!bs.classList.contains("is-open")) {
+        if (n < 20) setTimeout(function () { flipTry(n + 1); }, 30);
+        return;
+      }
+      var card = document.getElementById("rtCard");
+      var host = bs.querySelector(".sheet-body");
+      if (!card || !host || !card.animate) return;
+      var r = host.getBoundingClientRect();
+      /* 开层瞬间卡面可能还没量到布局：重试几帧，量到再 zoom */
+      if ((!r.width || !r.height) && n < 20) { setTimeout(function () { flipTry(n + 1); }, 30); return; }
+      if (!r.width || !r.height) return;
+      var s = lastSpineRect;
+      lastSpineRect = null;
+      var sx = Math.max(.52, Math.min(.88, s.height / r.height)), sy = sx;
+      var dx = (s.left + s.width / 2) - (r.left + r.width / 2);
+      var dy = (s.top + s.height / 2) - (r.top + r.height / 2);
+      card.animate([
+        { transform: "translate(" + dx + "px," + dy + "px) scale(" + sx + "," + sy + ")", opacity: 0.35 },
+        { transform: "translate(0,0) scale(1)", opacity: 1 }
+      ], { duration: 365, easing: "cubic-bezier(.2,1.035,.28,1)" });
+    };
+    /* -- 10 记录页近七日热条（只读存档） -- */
+    function renderHeat() {
+      var head = document.querySelector(".tl-head");
+      if (!head) return;
+      var el = document.getElementById("rtHeat");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "rtHeat";
+        el.className = "rt-heat";
+        el.setAttribute("aria-label", "近七日记录热度");
+        head.appendChild(el);
+      }
+      var st = {};
+      try { st = JSON.parse(localStorage.getItem("readtrace.v1") || "{}"); } catch (e) {}
+      var notes = st.notes || [];
+      var days = [];
+      for (var i = 6; i >= 0; i--) {
+        var d = new Date();
+        d.setDate(d.getDate() - i);
+        var key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        var n = notes.filter(function (x) { return String(x.ts || "").slice(0, 10).replace(/\./g, "-") === key; }).length;
+        days.push({ n: n, label: (d.getMonth() + 1) + "/" + d.getDate() });
+      }
+      var max = 1;
+      days.forEach(function (d) { if (d.n > max) max = d.n; });
+      el.innerHTML = days.map(function (d) {
+        var lv = d.n === 0 ? 0 : Math.ceil(d.n / max * 3);
+        return '<i class="rt-heat-cell lv' + lv + '" title="' + d.label + " · " + d.n + ' 条"></i>';
+      }).join("") + '<span class="rt-heat-lb">近七日</span>';
+    }
+    renderHeat();
+    var tl = document.getElementById("timeline");
+    if (tl) new MutationObserver(renderHeat).observe(tl, { childList: true, subtree: true });
   });
 })();

@@ -1,26 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 开屏画面底色（纸白 #f5f6f5）。必须与前端 styles.css 里的封面底色自定义属性
-         （cover-bg）同值；不同值就会在「系统开屏 → 前端启动动画」的交接处闪一下色差。
-         （注意：XML 注释里不能出现两个连着的中划线，所以这里不写 CSS 的
-         自定义属性前缀，只写属性名。）
-         由 gen_cover_assets.py 的 BG 常量负责产出后两者。
-         本套：绿标瓷砖 logo（logo-512.png）/ 纸白底 #f5f6f5（启动页底色，#223 现代重构）。 -->
-    <color name="splashBackground">#f5f6f5</color>
-    <!-- #69：深色主题的开屏底色（values-night 的 splashBackground 同值，系统深色兜底；
-         App 内「深色模式」开关则由 MainActivity 读 ThemeStore 存储动态选主题）。
-         #111816 与前端深色主题的主界面底色（data-theme=dark 的 bg 变量，#223 起）同值。 -->
-    <color name="splashBackgroundDark">#111816</color>
-    <!-- #102：内容期的窗口 / 状态栏底色。浅色值必须与前端 app.js 里
-         syncNativeStatusBar() 的浅色状态栏色（#f5f6f5）以及主界面内容底色同值。
-         用它的地方见 values/styles.xml 的 AppTheme.NoActionBar 注释：
-         原先内容期主题没给窗口背景，后台「最近任务」卡片顶部（系统栏遮挡段，
-         由窗口背景填充）就露出开屏的旧暖米色，成为一条异色带。
-         深色值由 values-night/splash.xml 覆盖（同名）。 -->
+    <!-- 开屏画面底色（纯白 #ffffff，2026-12-26 黑白折页标起）。必须与前端 styles.css 里的
+         cover-bg 自定义属性浅色档、capacitor.config.json 的启动底色、gen_cover_assets.py 的
+         BG 常量四处同值；不同值会在「系统开屏 → 网页启动页」的交接处闪一下色差。
+         （XML 注释里不能出现两个连着的中划线，所以不写 CSS 自定义属性的前缀。）
+         配套位图由 gen_cover_assets.py 产出：开屏图 = 纯白底 + 正中的黑瓷砖。 -->
+    <color name="splashBackground">#ffffff</color>
+    <!-- App 内「深色模式」开关打开时的开屏底色（MainActivity 读 ThemeStore 后选 LaunchDark 主题）。
+         #101012 与前端 cover-bg 深色档、values-night 的 splashBackground 同值，两处同改。 -->
+    <color name="splashBackgroundDark">#101012</color>
+    <!-- 内容期的窗口底色（网页画出第一帧之前、系统栏遮挡段由它填充）。
+         浅色值必须与前端主界面内容底色（浅色主题的 bg，#f5f6f5）同值：启动图自 2026-12-26 起
+         是纯白、内容页仍是纸白，两者不再同值，这里跟内容页走，别改成启动色。 -->
     <color name="appWindowBackground">#f5f6f5</color>
-    <!-- #102：内容期底色的深色版。刻意放在基础 values（不带 night 限定）——
-         它服务的不是「系统深色」，而是「App 内深色开关」（MainActivity 读 ThemeStore 决定），
-         资源限定符做不到这件事，所以由 Java 侧显式选用。
-         与 values-night 的同名 appWindowBackground 同值，三处 #111816 保持一致。 -->
+    <!-- 内容期窗口底色的深色版：与前端深色主界面内容底色（#111816）、values-night 的
+         appWindowBackground 同值。资源限定符管不到 App 内的深色开关，所以由 Java 侧显式选用。 -->
     <color name="appWindowBackgroundDark">#111816</color>
 </resources>

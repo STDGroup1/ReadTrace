@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- App 图标的自适应背景色：纸白底（#F5F6F5）。#223 现代重构换绿标 logo 后，
-         自适应前景直接用 logo-512.png 瓷砖（自带圆角+白绿渐变底）铺满画布，
-         本色作为遮罩下的兜底 —— 见 gen_cover_assets.py。
-         取值必须等于该脚本的 BG 常量（由 verify_palette.py 核）。 -->
-    <color name="ic_launcher_background">#F5F6F5</color>
+    <!-- 自适应图标（Android 8+）的底层颜色：黑 #0b0b0c，等于 logo-512.png 瓷砖的底色。
+         2026-12-26 黑白折页标起，前景层只画白色标记（透明画布），黑底由这里出；
+         取值与 gen_cover_assets.py 的 TILE_BG 常量同值（由 verify_palette 核）。 -->
+    <color name="ic_launcher_background">#0b0b0c</color>
 </resources>

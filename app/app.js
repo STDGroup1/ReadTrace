@@ -640,6 +640,7 @@
     /* 返回值要传出去：自己传的封面（base64）会把存档撑大，配额满时
        Repo.write 会静默返回 false —— 上层得能据此回滚，不能当成功。 */
     const ok = Repo.write(state);
+    if (!ok) noteIssue("local_save");
     /* 新出现 / 换过的封面落进 IndexedDB；落盘成功后它会自己补写一次瘦身存档。
        放在 Repo.write 之后是有意的：这一步只是「补搬」，而 localStorage 已经
        按现有账本瘦身过一次了，顺序反了也不会丢（见 stripCovers 的注释）。 */
@@ -653,12 +654,50 @@
   }
 
   let toastTimer = null;
-  function toast(msg) {
+  let toastActTimer = null;
+  /* 第二批（2026-12-25）：toast 升级成可带行动作的确认胶囊 ——
+     opts.action={label,fn} 给「撤销/查看名单」；opts.countdown 画倒数条；
+     opts.kind="think" 前置点阵思考波。默认调用行为与旧版逐字一致。 */
+  function toast(msg, opts) {
     const el = byId("toast");
-    el.textContent = msg;
-    el.classList.add("is-on");
+    opts = opts || {};
+    el.textContent = "";
+    el.classList.remove("is-act", "is-done", "is-think");
+    const span = document.createElement("span");
+    span.className = "toast-msg";
+    span.textContent = msg;
+    el.appendChild(span);
+    if (opts.kind === "think") {
+      const d = document.createElement("span");
+      d.className = "toast-dots";
+      d.innerHTML = "<i></i><i></i><i></i>";
+      el.insertBefore(d, span);
+      el.classList.add("is-think");
+    }
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("is-on"), 1900);
+    clearTimeout(toastActTimer);
+    if (opts.action) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "toast-act";
+      b.textContent = opts.action.label;
+      b.addEventListener("click", () => {
+        clearTimeout(toastTimer);
+        el.classList.add("is-done");
+        toastActTimer = setTimeout(() => el.classList.remove("is-on", "is-act", "is-done", "is-think"), 460);
+        if (opts.action.fn) opts.action.fn();
+      });
+      el.appendChild(b);
+      el.classList.add("is-act");
+    }
+    if (opts.countdown) {
+      const cd = document.createElement("i");
+      cd.className = "toast-cd";
+      cd.style.animationDuration = (opts.ms || 5000) + "ms";
+      el.appendChild(cd);
+    }
+    el.classList.add("is-on");
+    toastTimer = setTimeout(() => el.classList.remove("is-on", "is-act", "is-done", "is-think"), opts.ms || 1900);
   }
 
   /* ---------------------------------------------------------
@@ -1148,7 +1187,7 @@
      渲染走默认的 b.shelf，两边**必须**是同一个函数，亮哪儿落哪儿。 */
   function computeShelfRows(list, pinFn) {
     if (!pinFn) pinFn = b => Math.round(Number(b.shelf) || 0);
-    let maxPin = 5;
+    let maxPin = shelfMinRows();
     list.forEach(b => { const k = pinFn(b); if (k >= 1 && k > maxPin) maxPin = Math.min(k, 60); });
     const rows = [], rowW = [];
     for (let i = 0; i < maxPin; i++) { rows.push([]); rowW.push(0); }
@@ -1173,39 +1212,17 @@
      柜体高度现在完全由层数 × 层高决定，resize 不再需要重算。 */
   let shelfRowsN = 5;                          /* 当前层数：长按钉层上限的口径用 */
 
-  /* #206：书架页头的状态筛选（全部 / 在读 / 已读）。#242 起「全部」视图分两区 ——
-     主架只摆「在读 + 钉住层的已读」，其余已读收进柜底「书库」（折叠层板，点开才摆）。
+  /* #206：书架页头的状态筛选（全部 / 在读 / 已读）。#243 起用户点名撤掉「书库」分区 ——
+     「全部」视图就是整座实体书架（在读 + 已读一起摆；捏合缩小即见很多层）。
      ① 想读的不上架（`status !== "wish"`），这条没动；
      ② 筛选仍是纯视图态，**不进存档**：切页 / 重画 / 重启都回到「全部」。
      渲染、拖动落点预告、落库三处共用 shelfBooks() —— 三边必须是**同一个列表**，
-     否则落点预告会亮在没有书的那一层上（#201「亮哪儿落哪儿」那条口径）。
-     三格计数仍自洽：全部 = 主架 + 书库 = 在读 + 已读；已读格 = 全部已读（含钉住的）。 */
+     否则落点预告会亮在没有书的那一层上（#201「亮哪儿落哪儿」那条口径）。 */
   let shelfFilter = "all";
-  let vaultOpen = false;                       /* #242 书库展开态（视图态，不落盘） */
-  function isPinned(b) { return Math.round(Number(b.shelf) || 0) >= 1; }
   function shelfBooks() {
     const on = BOOKS.filter(b => b.status !== "wish");
     if (shelfFilter !== "all") return on.filter(b => b.status === shelfFilter);
-    return on.filter(b => b.status === "reading" || isPinned(b));
-  }
-  /* #242 书库：读完又没钉层的书。按作者（中文拼音序）再按书名排 —— 找一本读完的书
-     最常按「谁写的」回忆。只在「全部」视图出现；已读筛选格仍是全部已读的老口径。 */
-  function vaultBooks() {
-    if (shelfFilter !== "all") return [];
-    const v = BOOKS.filter(b => b.status === "done" && !isPinned(b));
-    v.sort((a, b) => String(a.author || "").localeCompare(String(b.author || ""), "zh") ||
-                     String(a.title || "").localeCompare(String(b.title || ""), "zh"));
-    return v;
-  }
-  /* 书库分层：不留五层空柜（那是主架的观感），按宽度紧凑排满一层换一层。 */
-  function packRows(list) {
-    const rows = []; let w = 0;
-    list.forEach(b => {
-      const d = dims(b);
-      if (!rows.length || w + d.w > rowCap()) { rows.push([]); w = 0; }
-      rows[rows.length - 1].push(b); w += d.w;
-    });
-    return rows;
+    return on;
   }
 
   /* ---- #242 书脊缩略图缓存 ----
@@ -1304,7 +1321,7 @@
      口径不受影响：Playwright 下 webdriver=true 默认不启用；新探针用
      window.__RT_VIRT_FORCE 强制打开（#215 的 webdriver 闸同款思路）。 */
   const VIRT_MIN_ROWS = 12;
-  let virtUnits = [];      /* [{el, books}] 主架层 + 书库层，DOM 顺序 */
+  let virtUnits = [];      /* [{el, books}] 各层，DOM 顺序 */
   let virtOn = false;
   let virtRange = [-1, -1];
   function virtAllowed() {
@@ -1350,14 +1367,11 @@
     if (dragSp) endSpineDrag(false);   /* #201 拖动中重画（云端合并等）：书回原位，别拿旧坐标落库 */
     disarmSpine();
     const grid = byId("shelfGrid");
-    /* #78 木书架；#206 状态筛选；#242 起「全部」视图 = 主架（在读 + 钉住的已读）
-       + 柜底书库（其余已读，折叠）。list 永远是 shelfBooks()，渲染 / 拖动预告 /
-       落库三边同一份（#201「亮哪儿落哪儿」）。 */
+    /* #78 木书架；#206 状态筛选；#243 撤掉「书库」分区 —— 「全部」= 整座实体书架。
+       list 永远是 shelfBooks()，渲染 / 拖动预告 / 落库三边同一份（#201「亮哪儿落哪儿」）。 */
     const list = shelfBooks();
     /* #116：空态只留书架本身，不足五层补空层。#201：分层交给 computeShelfRows()。 */
     const rows = computeShelfRows(list);
-    const vault = vaultBooks();
-    const vrows = vaultOpen ? packRows(vault) : [];
 
     /* 层壳一律先空着画（书脊由 applyVirt 按窗口填）：层数 / 层标签 / 滚动高度
        与书脊是否在场无关，探针数 .cab-row / .cab-tag 的口径不变。 */
@@ -1365,43 +1379,19 @@
       '<div class="cab-row"></div>' +
       '<div class="cab-plank"><span class="cab-tag">第' + (ri + 1) + '层 · ' + row.length + ' 本</span></div>'
     ).join("");
-    /* #242 书库入口：一枚可点的层板（复用 cab-plank 木质），展开后书库层接在下方。
-       智能层标签：整层同一作者时把作者写上牌（书库按作者排序，这一牌真能指路）。 */
-    if (vault.length) {
-      html += '<div class="cab-plank cab-vault" id="vaultToggle" role="button" tabindex="0" aria-expanded="' +
-        (vaultOpen ? "true" : "false") + '"><span class="cab-tag">书库 · ' + vault.length + ' 本 · ' +
-        (vaultOpen ? "收起 ▴" : "展开 ▾") + '</span></div>';
-      html += vrows.map((row, ri) => {
-        const auth = row[0].author && row.every(b => b.author === row[0].author) ? row[0].author : "";
-        return '<div class="cab-row" data-vault="1"></div>' +
-          '<div class="cab-plank cab-vaultplank"><span class="cab-tag">书库第' + (ri + 1) + '层 · ' + row.length + ' 本' +
-          (auth ? ' · ' + esc(auth) : '') + '</span></div>';
-      }).join("");
-    }
     grid.innerHTML = html;
     const rowEls = $$(".cab-row", grid);
     virtUnits = [];
     rows.forEach((row, i) => virtUnits.push({ el: rowEls[i], books: row }));
-    vrows.forEach((row, i) => virtUnits.push({ el: rowEls[rows.length + i], books: row, vault: true }));
     virtRange = [-1, -1];
-    applyVirt(false);
     shelfRowsN = rows.length;
+    applyVirt(false);
     syncShelfSlider();       /* #116：书量变化 → 柜高变化 → 滑动条重新定位 */
-
-    /* #242 书库开关（层板每次重画都是新的，监听随画随挂） */
-    const vt = byId("vaultToggle");
-    if (vt) {
-      const flip = () => { vaultOpen = !vaultOpen; renderShelf(); };
-      vt.addEventListener("click", flip);
-      vt.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } });
-    }
 
     const reading = BOOKS.filter(b => b.status === "reading").length;
     const done = BOOKS.filter(b => b.status === "done").length;
-    /* #206：页头计数 = 当前视图摆着几本，三格自洽。#242：「全部」= 主架 + 书库
-       = 在读 + 已读（想读不算）—— 书库折叠时书脊不在 DOM 里，计数仍按账面全量，
-       与「已读」格、副标题三方对得上账。 */
-    byId("shelfCount").textContent = shelfFilter === "all" ? list.length + vault.length : list.length;
+    /* #206：页头计数 = 当前视图摆着几本，三格自洽（想读不上架、不计数）。 */
+    byId("shelfCount").textContent = list.length;
     /* 副标题恒报全局账（含想读，那是「书目」的口径），不随筛选变。 */
     byId("shelfSub").textContent = BOOKS.length
       ? reading + " 本在读 · 已读完 " + done + " 本"
@@ -1516,8 +1506,7 @@
   function startSpineDrag(sp, e) {
     const id = sp.dataset.book, b = bookOf(id);
     if (!b || b.status === "wish") return;      /* 想读的不上架，也谈不上搬 */
-    /* #242：书库里的书（已读未钉）不参与主架拖动 —— 回架走详情里那颗「放回书架」；
-       不在当前视图列表里的书一律不搬（亮哪儿落哪儿的前提是同一份列表）。 */
+    /* #243：不在当前视图列表里的书一律不搬（亮哪儿落哪儿的前提是同一份列表）。 */
     if (!shelfBooks().some(x => x.id === id)) return;
     const sc = byId("shelfScroll"), cab = byId("shelfGrid");
     if (!sc || !cab) return;
@@ -1527,15 +1516,14 @@
     /* 书与层的**内容坐标**（视口坐标 + 起手时的滚动量）：拖动中墙面/柜体一滚，
        内容坐标不动 —— 手指位置加当前滚动量就是它在柜里的位置，一次缓存用到底。 */
     const sl0 = sc.scrollLeft, st0 = sc.scrollTop;
-    /* #242：只拿主架层（书库层不参与拖动落点 —— 回架走详情那颗按钮） */
-    const rowIds = $$("#shelfGrid .cab-row:not([data-vault])").map(r => $$(".spine", r).map(x => x.dataset.book));
+    const rowIds = $$("#shelfGrid .cab-row").map(r => $$(".spine", r).map(x => x.dataset.book));
     const bookRects = {};
     $$("#shelfGrid .spine").forEach(x => {
       const r = x.getBoundingClientRect();
       bookRects[x.dataset.book] = { left: r.left - scR.left + sl0, right: r.right - scR.left + sl0,
                                     top: r.top - scR.top + st0, bottom: r.bottom - scR.top + st0 };
     });
-    const rowBands = $$("#shelfGrid .cab-row:not([data-vault])").map(r => {
+    const rowBands = $$("#shelfGrid .cab-row").map(r => {
       const rr = r.getBoundingClientRect();
       /* +18 = 层板 14 + 投影 4；#242 捏合缩放后 rect/滚动量同在 zoom 空间，这段余量同缩 */
       return { top: rr.top - scR.top + st0, bottom: rr.bottom - scR.top + st0 + 18 * (shelfZoom || 1) };
@@ -1730,19 +1718,22 @@
   /* ---- #242 书架双指捏合缩放（照 #151 日记捏合那套手势口径）----
      页面级缩放仍被 viewport 锁死（#55 红线，verify_nozoom）—— 这里只缩柜体这一个
      组件（CSS zoom，滚动口 / 滑动条 / 拖动坐标都跟着同一空间走）， chrome 不动。
-     三档：1x 标准 / 0.65x 总览 / 0.38x 全景（全景下 260% 宽的柜体≈一屏收进，
-     几十层一眼扫完 —— 这就是「书架满了」的鸟瞰解）。一步一档、每档重设基准，
+     三档：1x 标准（至少 5 层）/ 0.65x 总览（至少 8 层）/ 0.38x 全景（至少 12 层，
+     实际更多时全部保留）。缩放不只缩柜体，也重排并补足当前档位的层数；
+     添加/编辑书的填层选项按当前实际层数生成。一步一档、每档重设基准，
      连续捏合能一路走到头；单指一律放行（滚层 / 横移 / 长按拖书都不受影响）。
      桌面等价：Ctrl+滚轮；双击层板（非书脊）循环三档。缩放是视图态，不落盘。 */
   const SHELF_ZOOMS = [1, 0.65, 0.38];
+  const SHELF_MIN_ROWS = { "1": 5, "0.65": 8, "0.38": 12 };
   let shelfZoom = 1;
+  function shelfMinRows() {
+    return SHELF_MIN_ROWS[String(shelfZoom)] || 5;
+  }
   function setShelfZoom(z, announce) {
     shelfZoom = z;
     const cab = byId("shelfGrid");
     if (cab) cab.style.zoom = z === 1 ? "" : String(z);
-    syncShelfSlider();
-    virtRange = [-1, -1];      /* 层高随 zoom 变，虚拟化的窗口要重算 */
-    applyVirt(false);
+    renderShelf();          /* 层数也随档位变化；填层选项读最新的 shelfRowsN */
     if (announce) toast(z === 1 ? "书架 · 标准" : (z === 0.65 ? "书架 · 总览" : "书架 · 全景"));
   }
   function stepShelfZoom(dir) {   /* dir=1 放大（回标准），dir=-1 缩小（去全景） */
@@ -1797,8 +1788,8 @@
   /* ---- #242 找书 ----
      页头右上角一颗放大镜（#shFind，与 #shNew 同款 .pg-add），点开在筛选格下方
      展开一行输入 + 结果列表（页头内联展开，不是新浮层，不占返回键层表）。
-     命中范围 = 整座书目（含想读）：在架上的 → 滚到那根书脊并高亮；书库里的 →
-     自动展开书库再定位；想读的 → 直接开详情（它本来就不上架）。
+     命中范围 = 整座书目（含想读）：在架上的 → 滚到那根书脊并高亮；
+     想读的 → 直接开详情（它本来就不上架）。
      #226 键盘规矩：展开不自动聚焦，用户自己点输入框。 */
   let findOpen = false;
   function openShelfFind() {
@@ -1839,12 +1830,10 @@
     if (!b) return;
     closeShelfFind();
     if (b.status === "wish") { openBookSheet(id); return; }
-    const inVault = b.status === "done" && !isPinned(b);
-    if (shelfFilter !== "all" && (inVault || b.status !== shelfFilter)) {
+    if (shelfFilter !== "all" && b.status !== shelfFilter) {
       shelfFilter = "all";
       $$("#shelfFilter .seg").forEach(x => x.classList.toggle("is-on", x.dataset.filter === "all"));
     }
-    if (inVault) vaultOpen = true;
     renderShelf();
     applyVirt(true);           /* 目标层必须先实体化，才谈得上定位 */
     const sp = document.querySelector('.spine[data-book="' + id + '"]');
@@ -1872,10 +1861,7 @@
     const rows = computeShelfRows(shelfBooks());
     let ri = 0, bi = 0;
     rows.forEach((r, i) => { const k = r.indexOf(b); if (k >= 0) { ri = i; bi = k; } });
-    /* #242：读完又没钉层的书收在书库，不在主架层里 —— 位置牌如实写「已收进书库」，
-       别拿主架的 ri/bi 冒名顶替（那会永远显示第 1 层左起第 1 本）。 */
-    const inVault = b.status === "done" && !isPinned(b);
-    const loc = b.status === "wish" ? "尚未上架" : inVault ? "已收进书库" : "第" + (ri + 1) + "层 · 左起第" + (bi + 1) + "本";
+    const loc = b.status === "wish" ? "尚未上架" : "第" + (ri + 1) + "层 · 左起第" + (bi + 1) + "本";
     const chevL = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     const arrowR = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     const editIcon = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M14.5 5.5l4 4M4 20l4.5-1L20 7.5a2.8 2.8 0 0 0-4-4L4.5 15z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -1916,8 +1902,6 @@
             '<div class="rt-fact"><span class="rt-label">书架位置</span><div class="rt-loc">' + loc + '</div></div>' +
           '</div>' +
           '<div class="rt-ai" id="rtAi"></div>' +
-          /* #242：书库里的书给一颗「放回书架」—— 钉到第 1 层即回主架，长按可再拖去别的层。 */
-          (inVault ? '<div class="rt-return"><button class="rt-returnbtn" data-return="' + esc(id) + '" type="button">放回书架</button></div>' : '') +
           '<div class="rt-row">' +
             '<button class="rt-mic" data-rt-go="b" type="button">查看封面' + arrowR + '</button>' +
             '<button class="rt-list" data-to-list="' + esc(id) + '" type="button">加入书单</button>' +
@@ -1928,7 +1912,7 @@
           '<div class="rt-bg">' + coverHTML(b) + '</div>' +
           '<div class="rt-veil"></div>' +
           '<button class="rt-back" data-rt-go="a" type="button">' + chevL + '资料</button>' +
-          '<div class="rt-stack"><span class="rt-eyebrow">' + STATUS[b.status] + ' · ' + (b.status === "wish" ? "尚未上架" : inVault ? "书库" : "第" + (ri + 1) + "层") + '</span>' +
+          '<div class="rt-stack"><span class="rt-eyebrow">' + STATUS[b.status] + ' · ' + (b.status === "wish" ? "尚未上架" : "第" + (ri + 1) + "层") + '</span>' +
             '<b>' + esc(b.title) + '</b>' + (b.author ? '<i>' + esc(b.author) + '</i>' : '') + '</div>' +
           '<div class="rt-cta"><button class="rt-ctabtn" data-edit="' + esc(id) + '" type="button">' + editIcon + '编辑书籍</button></div>' +
         '</div>' +
@@ -1952,17 +1936,6 @@
     $$("[data-to-list]", body).forEach(el => el.addEventListener("click", () => {
       closeSheet();
       setTimeout(() => openBookListPick(id), 300);
-    }));
-    /* #242：放回书架 = 钉到第 1 层（复用 b.shelf，不加新字段，云同步白名单不动）。
-       落库走 stashBooks（含顺序与层位），与拖动落库同一条路。 */
-    $$("[data-return]", body).forEach(el => el.addEventListener("click", () => {
-      const bb = bookOf(id);
-      if (!bb) return;
-      bb.shelf = 1;
-      stashBooks();
-      closeSheet();
-      refreshAfterBookChange();
-      toast("《" + bb.title + "》已放回书架第 1 层 · 长按可拖动换位");
     }));
   }
 
@@ -2127,104 +2100,143 @@
   /* ISBN 实时相机扫描（#240）：点扫码直接开后置相机，连续解码 EAN-13。
      file:// 单文件版 / 不支持 getUserMedia 的 WebView 退回系统相机拍照，再走静态解码。 */
   let isbnReader = null, isbnScanActive = false, isbnScanBusy = false;
-  function isbnReaderFormats(ZB) {
-    return [ZB.BarcodeFormat.EAN_13, ZB.BarcodeFormat.EAN_8,
-      ZB.BarcodeFormat.UPC_A, ZB.BarcodeFormat.UPC_E, ZB.BarcodeFormat.QR_CODE];
+  let isbnDecoderPromise;
+  function loadIsbnDecoder(){if(window.ZXingBrowser?.BrowserMultiFormatReader)return Promise.resolve(window.ZXingBrowser);if(!isbnDecoderPromise){isbnDecoderPromise=new Promise((resolve,reject)=>{const source=byId('isbnDecoder');if(!source){reject(new Error('Missing ISBN decoder'));return;}const script=document.createElement('script');const finish=()=>{script.remove();const lib=window.ZXingBrowser;if(lib?.BrowserMultiFormatReader)resolve(lib);else reject(new Error('ISBN decoder unavailable'));};if(source.textContent.trim()){script.text=source.textContent;document.head.appendChild(script);finish();}else{script.onload=finish;script.onerror=finish;script.src=source.dataset.src;document.head.appendChild(script);}}).catch(error=>{isbnDecoderPromise=null;throw error;});}return isbnDecoderPromise;}
+  // ISBN 扫码：解码留在设备上，镜头和识别结果都归当前这一张表单。
+  let scanStream = null, isbnScanAttempt = 0, scanTimer = 0, scanHintTimer = 0, scanWatch = 0;
+  let scanPhotoOwner = null, photoJob = 0;
+  const scanBox = byId('isbnScanner'), scanVideo = byId('isbnVideo');
+  function isbnReaderFormats(ZB) { return [ZB.BarcodeFormat.EAN_13, ZB.BarcodeFormat.QR_CODE]; }
+  function isbnTip(message) {
+    const el = byId('isbnScanTip');
+    if (el.textContent !== message) el.textContent = message;
   }
-  function stopIsbnReader(reader) {
-    if (!reader) return;
-    try { reader.stopContinuousDecode(); } catch (e) {}
-    try { reader.stopStreams(); } catch (e) {}
-    try { reader.reset(); } catch (e) {}
+  function asBookCode(raw) {
+    const code = doubanIsbnNormalize(String(raw || '').trim().replace(/^ISBN(?:-1[03])?\s*[:：]?\s*/i,''));
+    return code && (code.length === 10 || /^(978|979[1-9])/.test(code)) ? code : null;
+  }
+  function releaseCamera() {
+    clearTimeout(scanTimer);clearTimeout(scanWatch);clearTimeout(scanHintTimer);
+    const stream=scanStream; scanStream=null; isbnReader=null;
+    if(stream) stream.getTracks().forEach(track=>track.stop());
+    scanVideo.pause(); scanVideo.srcObject=null;
+    const torch=byId('isbnTorch');torch.hidden=true;torch.setAttribute('aria-pressed','false');torch.textContent='补光';
   }
   function closeIsbnScanner() {
-    isbnScanActive = false;
-    isbnScanBusy = false;
-    const reader = isbnReader;
-    isbnReader = null;
-    stopIsbnReader(reader);
-    const video = byId("isbnVideo");
-    if (video) {
-      try { video.pause(); } catch (e) {}
-      try { video.srcObject = null; } catch (e) {}
-    }
-    const el = byId("isbnScanner");
-    if (el) { el.classList.remove("is-open"); el.setAttribute("aria-hidden", "true"); }
+    const active = isbnScanActive;
+    isbnScanAttempt++; isbnScanActive=false; isbnScanBusy=false;
+    releaseCamera();scanBox.classList.remove('is-open');scanBox.setAttribute('aria-hidden','true');scanBox.inert=true;
+    if(active){const edit=byId('bookEdit');edit.inert=!edit.classList.contains('is-open');const btn=byId('bedScan');if(btn&&edit.classList.contains('is-open'))btn.focus({preventScroll:true});}
   }
-  function acceptIsbnScan(code) {
-    if (isbnScanBusy) return;
-    const isbn = doubanIsbnNormalize(code);
-    if (!isbn) {
-      const tip = byId("isbnScanTip");
-      if (tip) tip.textContent = "这不是 ISBN 条形码，请对准书背的码";
-      return;
-    }
-    isbnScanBusy = true;
-    closeIsbnScanner();
-    const bin = byId("bedIsbn");
-    if (bin && byId("bookEdit") && byId("bookEdit").classList.contains("is-open")) {
-      bin.value = isbn;
-      bin.dispatchEvent(new Event("input", { bubbles: true }));
-      toast("ISBN 已扫入：" + isbn);
-    } else { toast("ISBN：" + isbn); }
+  function acceptIsbnScan(raw,owner) {
+    const isbn=asBookCode(raw);
+    if(!isbn || isbnScanBusy || !owner || owner!==byId('bedIsbn') || !byId('bookEdit').classList.contains('is-open'))return false;
+    isbnScanBusy=true;closeIsbnScanner();owner.value=isbn;
+    owner.dispatchEvent(new Event('input',{bubbles:true}));toast('ISBN 已扫入：'+isbn);return true;
   }
-  function openIsbnScanner() {
-    if (isbnScanActive) return;
-    const ZB = window.ZXingBrowser;
-    const Reader = ZB && ZB.BrowserMultiFormatReader;
-    if (!Reader) { toast("扫码组件未加载，请手动输入 ISBN"); byId("isbnCam").click(); return; }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      byId("isbnCam").click();
-      return;
-    }
-    const el = byId("isbnScanner"), video = byId("isbnVideo"), tip = byId("isbnScanTip");
-    if (!el || !video) return;
-    el.classList.add("is-open");
-    el.setAttribute("aria-hidden", "false");
-    if (tip) tip.textContent = "正在打开相机…";
-    isbnScanActive = true;
-    isbnScanBusy = false;
-    const reader = new Reader();
-    isbnReader = reader;
-    reader.possibleFormats = isbnReaderFormats(ZB);
-    Promise.resolve().then(function () {
-      return reader.decodeFromConstraints(
-        { video: { facingMode: { ideal: "environment" } }, audio: false },
-        video,
-        function (result, err) {
-          if (!isbnScanActive || isbnScanBusy) return;
-          if (result && result.getText) acceptIsbnScan(result.getText());
-        }
-      );
-    }).then(function () {
-      if (!isbnScanActive) stopIsbnReader(reader);
-      else {
-        const t = byId("isbnScanTip");
-        if (t) t.textContent = "把书背的条形码放入框内，保持稳定";
+  function scanError(message) {
+    isbnScanAttempt++;releaseCamera();scanBox.dataset.scan='error';isbnTip(message);
+  }
+  function liveFrames(attempt,owner) {
+    const cv=document.createElement('canvas'), ctx=cv.getContext('2d',{willReadFrequently:true});
+    let count=0;
+    function tick() {
+      if(attempt!==isbnScanAttempt || !isbnScanActive)return;
+      const w=scanVideo.videoWidth,h=scanVideo.videoHeight;
+      if(w&&h&&scanVideo.readyState>=2){
+        // object-fit:cover：先读可见窗口的中央条带，间隔几帧放宽到整个可见画面。
+        const wide=++count%5===0, vw=scanVideo.clientWidth,vh=scanVideo.clientHeight;
+        const scale=Math.max(vw/w,vh/h)||1;
+        const sw=Math.min(w,vw/scale),sh=Math.min(h,wide?vh/scale:Math.min(vh*.40,222)/scale);
+        const k=Math.min(1,1120/sw,840/sh),dw=Math.max(1,Math.round(sw*k)),dh=Math.max(1,Math.round(sh*k));
+        if(cv.width!==dw||cv.height!==dh){cv.width=dw;cv.height=dh;}
+        try {
+          ctx.drawImage(scanVideo,(w-sw)/2,(h-sh)/2,sw,sh,0,0,dw,dh);
+          const result=isbnReader.decodeFromCanvas(cv);
+          if(result){if(acceptIsbnScan(result.getText(),owner))return;isbnTip('这不是书号，请对准 978 或 979 开头的条码');}
+        } catch(e){if(e.name==='SecurityError'){scanError('无法读取画面，请改用拍照或相册');return;}}
       }
-    }).catch(function () {
-      if (!isbnScanActive) return;
-      closeIsbnScanner();
-      if (location.protocol === "file:") byId("isbnCam").click();
-      else toast("相机打开失败，请允许相机权限后重试");
-    });
+      if(attempt===isbnScanAttempt)scanTimer=setTimeout(tick,155);
+    }
+    tick();
   }
-  byId("isbnScanClose").addEventListener("click", closeIsbnScanner);
-  document.addEventListener("visibilitychange", function () {
-    if (document.hidden) closeIsbnScanner();
+  async function openIsbnScanner() {
+    if(isbnScanActive)return;
+    const owner=byId('bedIsbn'); if(!owner)return;
+    const attempt=++isbnScanAttempt;photoJob++;scanPhotoOwner=null;isbnScanActive=true;isbnScanBusy=false;
+    scanBox.classList.add('is-open');scanBox.inert=false;scanBox.setAttribute('aria-hidden','false');scanBox.dataset.scan='opening';
+    if(document.activeElement && document.activeElement.blur)document.activeElement.blur();
+    byId('bookEdit').inert=true;byId('isbnScanClose').focus({preventScroll:true});isbnTip('正在打开相机…');
+    if(!navigator.mediaDevices?.getUserMedia){scanError('当前环境不支持实时扫码，请拍照或从相册选择');return;}
+    scanWatch=setTimeout(()=>{if(attempt===isbnScanAttempt)scanError('相机启动超时，请重试或选择照片');},15000);
+    let stage='decoder';
+    try {
+      const ZB=await loadIsbnDecoder();if(attempt!==isbnScanAttempt)return;
+      isbnReader=new ZB.BrowserMultiFormatReader();isbnReader.possibleFormats=isbnReaderFormats(ZB);
+      stage='camera';
+      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+      if(attempt!==isbnScanAttempt){stream.getTracks().forEach(t=>t.stop());return;}
+      scanStream=stream;scanVideo.srcObject=stream;await scanVideo.play();if(attempt!==isbnScanAttempt)return;
+      const track=stream.getVideoTracks()[0];
+      if(!track || track.readyState==='ended'){scanError('相机已断开，请重新打开');return;}
+      track.addEventListener('ended',()=>{if(attempt===isbnScanAttempt)scanError('相机连接已中断，请重试');},{once:true});
+      const caps=track.getCapabilities?.()||{};
+      byId('isbnTorch').hidden=!caps.torch;
+      if(caps.focusMode?.includes('continuous'))track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+      clearTimeout(scanWatch);scanBox.dataset.scan='live';isbnTip('让条码完整入框，保持平稳');
+      scanHintTimer=setTimeout(()=>{if(attempt===isbnScanAttempt)isbnTip('试着移远一点、避开反光，或改用照片识别');},5500);
+      liveFrames(attempt,owner);
+    }catch(e){
+      if(attempt!==isbnScanAttempt)return;
+      scanError(stage==='decoder'?'识别组件加载失败，请重试或手动输入':({NotAllowedError:'请在系统设置中允许相机权限，或从相册选图',NotFoundError:'未检测到相机，可使用相册识别',NotReadableError:'相机可能被占用，请关闭其他相机应用后重试',SecurityError:'当前页面无法访问相机，请改用照片识别'})[e.name]||'相机未能启动，请重试或使用照片识别');
+    }
+  }
+  byId('isbnScanClose').addEventListener('click',closeIsbnScanner);
+  byId('isbnRetry').addEventListener('click',()=>{closeIsbnScanner();openIsbnScanner();});
+  byId('isbnManual').addEventListener('click',()=>{closeIsbnScanner();const el=byId('bedIsbn');if(el){el.focus();el.scrollIntoView({block:'nearest'});}});
+  byId('isbnTorch').addEventListener('click',async function(){
+    const track=scanStream?.getVideoTracks()[0];if(!track)return;
+    const on=this.getAttribute('aria-pressed')!=='true';this.disabled=true;
+    try{await track.applyConstraints({advanced:[{torch:on}]});if(scanStream?.getVideoTracks()[0]===track){this.setAttribute('aria-pressed',String(on));this.textContent=on?'关灯':'补光';}}
+    catch(e){if(scanStream?.getVideoTracks()[0]===track)isbnTip('补光不可用，请移到光线充足处');}finally{this.disabled=false;}
   });
+  for(const [id,target] of [['isbnTake','isbnCam'],['isbnChoose','isbnAlbum']]){
+    byId(id).addEventListener('click',()=>{scanPhotoOwner=byId('bedIsbn');closeIsbnScanner();byId(target).click();});
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&isbnScanActive)closeIsbnScanner();});
+  window.addEventListener('pagehide',closeIsbnScanner);
+  scanBox.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();e.preventDefault();closeIsbnScanner();}});
+  async function readIsbnPhoto(){
+    const f=this.files?.[0];this.value='';if(!f)return;
+    const owner=scanPhotoOwner||byId('bedIsbn'),job=++photoJob;scanPhotoOwner=null;
+    const current=()=>job===photoJob&&owner===byId('bedIsbn')&&byId('bookEdit').classList.contains('is-open');
+    if(!owner||!current())return;
+    if(f.size>24*1024*1024){toast('请选择 24 MB 以内的照片');return;}
+    const url=URL.createObjectURL(f),img=new Image();let nonBook=false;
+    const btn=byId('bedScan');btn.setAttribute('aria-busy','true');toast('正在识别书号…');
+    try{
+      img.src=url;await img.decode();if(!current())return;
+      const ZB=await loadIsbnDecoder();if(!current())return;
+      const reader=new ZB.BrowserMultiFormatReader();reader.possibleFormats=isbnReaderFormats(ZB);
+      const cv=document.createElement('canvas'),ctx=cv.getContext('2d',{willReadFrequently:true});
+      const k=Math.min(2,1800/Math.max(img.naturalWidth,img.naturalHeight));
+      const w=Math.max(1,Math.round(img.naturalWidth*k)),h=Math.max(1,Math.round(img.naturalHeight*k));
+      for(const angle of [0,90,180,270]){
+        if(!current())return;
+        cv.width=angle%180?h:w;cv.height=angle%180?w:h;
+        ctx.fillStyle='white';ctx.fillRect(0,0,cv.width,cv.height);ctx.translate(cv.width/2,cv.height/2);ctx.rotate(angle*Math.PI/180);ctx.drawImage(img,-w/2,-h/2,w,h);
+        let hit;try{hit=reader.decodeFromCanvas(cv);}catch(e){/* 这一方向未读出，继续试下一个方向。 */}
+        if(hit){if(acceptIsbnScan(hit.getText(),owner))return;nonBook=true;}
+        await new Promise(requestAnimationFrame);
+      }
+      if(current())toast(nonBook?'识别到的不是 ISBN，请换一张书背照片':'没有找到书号，请拍清完整条码或手动输入');
+    }catch(e){if(current())toast('无法识别这张图片，请换一张或手动输入');}
+    finally{URL.revokeObjectURL(url);if(btn)btn.removeAttribute('aria-busy');}
+  }
+  for(const id of ['isbnCam','isbnAlbum'])byId(id).addEventListener('change',readIsbnPhoto);
 
-  function openBookEdit(id) {
-    editingBookId = id || null;
-    const b = id ? bookOf(id) : null;
-    const v = b || { title: "", author: "", status: "reading", rate: 0 };
-    bedRate = v.rate || 0;
-    bedCover = (b && b.cover) ? b.cover : null;
-    bedColor = (b && b.cover) ? [b.c1, b.c2] : null;
-    bedDb = b ? bookMetaFrom(b) : null;
 
-    /* 首屏：封面 / 书名 / 作者 / 阅读状态 / 评分 —— 记录一本书就这五件，全部平铺，
-       不再有「更多选项」折叠。原先的正文 / 总页数 / 已读% / 类别随阅读线一并删。 */
+  function renderBookEditFields(b, v) {
     byId("bookEditBody").innerHTML =
       '<div class="sheet-grab"></div>' +
       '<button class="sheet-close" data-edit-close type="button" aria-label="关闭">\u2715</button>' +
@@ -2255,7 +2267,7 @@
       '<div class="bed-meta" id="bedMeta">' + esc(bookMetaText(bedDb)) + '</div>' +
       '<div class="bed-field"><div class="bed-lab">ISBN · 选填（能自动填全名）</div>' +
         '<div class="bed-isbn"><input class="bed-in" id="bedIsbn" type="text" inputmode="numeric" placeholder="条形码上的 13 位号" value="' + esc(v.isbn || "") + '">' +
-        '<button class="bed-mini" id="bedScan" type="button">扫码</button></div></div>' +
+        '<button class="bed-mini" id="bedScan" type="button" aria-label="扫描 ISBN 条形码"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M6 9v6m3-6v6m4-6v6m2-6v6m3-6v6"/></svg>扫码</button></div></div>' +
       '<div class="bed-field"><div class="bed-lab">阅读状态</div>' +
         '<div class="bed-seg" id="bedStatus">' +
           ["reading", "done", "wish"].map(s =>
@@ -2268,12 +2280,12 @@
       /* 摆在第几层：原先书架一律「按书脊宽度自动分层」，这里让用户自己钉一层。
          「自动」＝老行为（按空隙排在前面几层，尽量摆满一面墙）—— 老书目没有
          shelf 字段，一律落回「自动」，观感一字不变。
-         #201 起层数能长过 5（满了自动加层 + 拖动可钉到新层）—— 选项跟着
-         当前实际层数走（至少 5 格，拖出过第 7 层就亮到 7）。 */
-      '<div class="bed-field"><div class="bed-lab">摆在第几层（自动＝按空隙排；已读＋自动＝收进书库）</div>' +
+         #201 起层数能长过 5，且随缩放档位变为 5 / 8 / 12 层起；选项严格按
+         当前书架实际显示的层数生成，不提供不存在的层。 */
+      '<div class="bed-field"><div class="bed-lab">摆在第几层（自动＝按空隙排）</div>' +
         '<div class="bed-seg" id="bedShelf">' +
           (() => {
-            const maxK = Math.max(5, shelfRowsN, Math.round(Number(v.shelf) || 0));
+            const maxK = shelfRowsN;
             const ks = []; for (let k = 0; k <= maxK; k++) ks.push(k);
             return ks.map(k =>
               '<button class="seg' + ((Number(v.shelf) || 0) === k ? " is-on" : "") + '" data-shelf="' + k + '" type="button">' + (k || "自动") + '</button>').join("");
@@ -2283,6 +2295,20 @@
         '<button class="bed-btn main" id="bedSave" type="button">' + (b ? "保存" : "添加到书架") + '</button>' +
         (b ? '<button class="bed-btn danger" id="bedDel" type="button">删除</button>' : "") +
       '</div>';
+  }
+
+  function openBookEdit(id) {
+    editingBookId = id || null;
+    const b = id ? bookOf(id) : null;
+    const v = b || { title: "", author: "", status: "reading", rate: 0 };
+    bedRate = v.rate || 0;
+    bedCover = (b && b.cover) ? b.cover : null;
+    bedColor = (b && b.cover) ? [b.c1, b.c2] : null;
+    bedDb = b ? bookMetaFrom(b) : null;
+
+    /* 首屏：封面 / 书名 / 作者 / 阅读状态 / 评分 —— 记录一本书就这五件，全部平铺，
+       不再有「更多选项」折叠。原先的正文 / 总页数 / 已读% / 类别随阅读线一并删。 */
+    renderBookEditFields(b, v);
 
     /* 状态三选一 */
     $$("#bedStatus [data-status]").forEach(el => el.addEventListener("click", () => {
@@ -2345,7 +2371,7 @@
         }
       }, 80);
     }
-    /* 扫码（#240）：直接打开实时相机；不支持相机流时才退回系统拍照。 */
+    /* 实时扫码、拍照、相册和手动输入共用一个表单。 */
     byId("bedScan").addEventListener("click", openIsbnScanner);
     byId("bedSave").addEventListener("click", saveBookEdit);
     if (byId("bedDel")) byId("bedDel").addEventListener("click", deleteBookEdit);
@@ -2358,52 +2384,7 @@
   /* 隐藏 input 的 change 只注册一次。相册不带 capture、拍照带 capture ——
      Capacitor 的 BridgeWebChromeClient 认这个属性（onShowFileChooser 里
      按 isCaptureEnabled + image/* 分流到 ACTION_IMAGE_CAPTURE）。 */
-  /* ISBN 扫码（#230 → #239）：拍书背 EAN-13 一维码 → ZXing 解码 → 填进当前开着的
-     加书表单的 ISBN 栏。jsQR 只能解二维码，旧探针拿「写着 ISBN 的 QR」冒充条码，
-     真书背后的 EAN-13 它永远认不出来；ZXing 的 BrowserMultiFormatReader 支持一维码。 */
-  byId("isbnCam").addEventListener("change", function () {
-    const f = this.files && this.files[0];
-    this.value = "";
-    if (!f) return;
-    const fr = new FileReader();
-    fr.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const ZB = window.ZXingBrowser;
-          const Reader = ZB && ZB.BrowserMultiFormatReader;
-          if (!Reader) { toast("扫码组件未加载，请手动输入 ISBN"); return; }
-          const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
-          const cv = document.createElement("canvas");
-          cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
-          const cx = cv.getContext("2d");
-          cx.drawImage(img, 0, 0, cv.width, cv.height);
-          const reader = new Reader();
-          reader.possibleFormats = [
-            ZB.BarcodeFormat.EAN_13, ZB.BarcodeFormat.EAN_8,
-            ZB.BarcodeFormat.UPC_A, ZB.BarcodeFormat.UPC_E, ZB.BarcodeFormat.QR_CODE
-          ];
-          Promise.resolve().then(function () { return reader.decodeFromCanvas(cv); }).then(function (result) {
-            const code = result && result.getText();
-            if (!code) { toast("没认出条形码 —— 对准书背后的码再拍一张"); return; }
-            const isbn = doubanIsbnNormalize(code);
-            if (!isbn) { toast("认出了码，但不是 ISBN"); return; }
-            const bin = byId("bedIsbn");
-            if (bin && byId("bookEdit") && byId("bookEdit").classList.contains("is-open")) {
-              bin.value = isbn;
-              bin.dispatchEvent(new Event("input", { bubbles: true }));
-              toast("ISBN 已扫入：" + isbn);
-            } else { toast("ISBN：" + isbn); }
-          }).catch(function () {
-            toast("没认出条形码 —— 对准书背后的码再拍一张");
-          });
-        } catch (e) { toast("这张照片解不出来，换个角度再拍"); }
-      };
-      img.onerror = () => toast("这张照片处理不了");
-      img.src = fr.result;
-    };
-    fr.readAsDataURL(f);
-  });
+  /* 相机和相册复用上面的 readIsbnPhoto。 */
 
   ["coverAlbum", "coverCam"].forEach(function (fid) {
     byId(fid).addEventListener("change", function () {
@@ -2461,8 +2442,7 @@
         return;
       }
       refreshAfterBookChange();
-      /* #242：读完又没钉层 → 收进书库，文案把去向说明白（详情里可放回书架） */
-      toast(status === "done" && !shelf ? "《" + title + "》已收进书库 · 详情里可放回书架" : "已保存《" + title + "》");
+      toast("已保存《" + title + "》");
     } else {
       const hues = bedColor || COVER_HUES[BOOKS.length % COVER_HUES.length];
       const nb = {
@@ -2486,7 +2466,7 @@
         return;
       }
       refreshAfterBookChange();
-      toast(status === "done" && !shelf ? "《" + title + "》已收进书库" : "《" + title + "》已上架");
+      toast("《" + title + "》已上架");
     }
   }
 
@@ -2508,16 +2488,29 @@
       ok: "删除", danger: true
     }).then(ok => {
       if (!ok) return;
-      BOOKS.splice(BOOKS.indexOf(b), 1);
+      const idx = BOOKS.indexOf(b);
+      BOOKS.splice(idx, 1);
       state.books = BOOKS.slice();
       save();
       refreshAfterBookChange();
-      toast("已删除《" + b.title + "》");
+      toast("已删除《" + b.title + "》", {
+        ms: 5000, countdown: true,
+        action: {
+          label: "撤销",
+          fn: () => {
+            BOOKS.splice(Math.min(idx, BOOKS.length), 0, b);
+            state.books = BOOKS.slice();
+            save();
+            refreshAfterBookChange();
+            toast("已恢复《" + b.title + "》");
+          }
+        }
+      });
     });
   }
 
   function closeBookEdit() {
-    closeIsbnScanner();
+    photoJob++; scanPhotoOwner=null; closeIsbnScanner();
     byId("bookEdit").classList.remove("is-open");
     byId("bookEdit").setAttribute("aria-hidden", "true");
     editingBookId = null;
@@ -4290,10 +4283,23 @@
     /* 删除只在展开态现身：折叠时卡片上除正文外只剩一行日期。 */
     $$("#timeline [data-del]").forEach(el => el.addEventListener("click", () => {
       const id = el.dataset.del;
+      const ni = state.notes.findIndex(x => x.id === id);
+      const note = ni >= 0 ? state.notes[ni] : null;
       state.notes = state.notes.filter(x => x.id !== id);
       save();
       renderRecord();
-      toast("已删掉这条");
+      toast("已删掉这条", note ? {
+        ms: 5000, countdown: true,
+        action: {
+          label: "撤销",
+          fn: () => {
+            state.notes.splice(Math.min(ni, state.notes.length), 0, note);
+            save();
+            renderRecord();
+            toast("已恢复这条");
+          }
+        }
+      } : undefined);
     }));
 
     /* 收尾（量溢出 / 落档位）统一走这里 —— 也由「切回列表」那条路复用 */
@@ -5109,12 +5115,84 @@
   byId("tlNew").addEventListener("click", tlNewTap);
   $$("#tlComposer [data-compose-close]").forEach(el => el.addEventListener("click", closeComposer));
   // Only the grab owns pointer movement; the editor keeps native selection and scrolling.
+  /* 共用定位与弹性手势。translate 留给布局，transform 只处理运动。 */
+  const fluidMotion = (() => {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const jobs = new WeakMap();
+    function clear(host) {
+      const pending = jobs.get(host);
+      if (pending) pending();
+      jobs.delete(host);
+      for (const k of ['--pull','--relax','--shade','--fall']) host.style.removeProperty(k);
+      delete host.dataset.flow;
+    }
+    function held(host) {
+      if (!host || host.dataset.flow === 'leaving') return;
+      clear(host);
+      host.dataset.flow = 'held';
+    }
+    function follow(host, y, h) {
+      if (!host || host.dataset.flow !== 'held') return;
+      const t = Math.min(1, y / Math.max(180, Math.min(460, h * .85)));
+      host.style.setProperty('--pull', (reduced.matches ? y * .18 : y) + 'px');
+      host.style.setProperty('--relax', String(reduced.matches ? 1 : 1 - t * .042));
+      host.style.setProperty('--shade', String(1 - t * .79));
+    }
+    function settle(host, panel, close, velocity) {
+      if (!host || !panel || host.dataset.flow !== 'held') return;
+      if (reduced.matches || !host.classList.contains('is-open')) {
+        clear(host); if (close && host.classList.contains('is-open')) close(); return;
+      }
+      const rect = panel.getBoundingClientRect();
+      const shift = parseFloat(host.style.getPropertyValue('--pull')) || 0;
+      const distance = Math.max(0, host.getBoundingClientRect().bottom - rect.top + 24);
+      const duration = close ? Math.round(Math.max(148, Math.min(285, distance / (1.62 + Math.max(0, velocity || 0) * .62)))) : 350;
+      host.style.setProperty('--fall', duration + 'ms');
+      host.dataset.flow = close ? 'leaving' : 'settle';
+      host.style.setProperty('--pull', close ? (shift + distance) + 'px' : '0px');
+      host.style.setProperty('--relax', close ? '.955' : '1');
+      host.style.setProperty('--shade', close ? '0' : '1');
+      let timer;
+      const cancel = () => { clearTimeout(timer); panel.removeEventListener('transitionend', end); };
+      const finish = () => {
+        if (jobs.get(host) !== cancel) return;
+        clear(host);
+        if (!close || !host.classList.contains('is-open')) return;
+        host.dataset.flow = 'gone';
+        close();
+        requestAnimationFrame(() => { if (host.dataset.flow === 'gone') clear(host); });
+      };
+      function end(e) { if (e.target === panel && e.propertyName === 'transform') finish(); }
+      jobs.set(host,cancel);
+      panel.addEventListener('transitionend',end);
+      timer = setTimeout(finish, duration + 65);
+    }
+    function register(host, panel, shade) {
+      if (!host || !panel) return;
+      host.classList.add('rt-float'); panel.classList.add('rt-pane');
+      if (shade) shade.classList.add('rt-shade');
+      let visible = host.classList.contains('is-open');
+      host.inert = !visible;
+      new MutationObserver(() => {
+        const now = host.classList.contains('is-open');
+        if (now === visible) return;
+        visible = now; host.inert = !now;
+        if (now || host.dataset.flow !== 'gone') clear(host);
+        // 原生过渡从当前画面反向，不再叠加独立的入场动画。
+      }).observe(host,{attributes:true,attributeFilter:['class']});
+    }
+    function interrupt(panel) {
+      if (panel && panel.getAnimations) panel.getAnimations().forEach(a=>{if(a.id==='rt-arrival')a.cancel();});
+    }
+    return {register,held,follow,settle,interrupt};
+  })();
+
   (function setupTlcGrab() {
     const comp = byId("tlComposer"), panel = $(".tlc-panel"), grab = byId("tlcGrab");
     if (!comp || !panel || !grab) return;
     const sc = comp.querySelector(".tlc-scrim");
     const CLOSE_PX = 110, FLICK_MIN = 36, FLICK_V = 0.5;
-    let pointerId = null, sy = 0, dy = 0, baseY = 0, height = 1;
+    let pointerId = null, sy = 0, dy = 0, height = 1;
     const pts = [];
     const note = y => { pts.push({ t: Date.now(), y }); if (pts.length > 6) pts.shift(); };
     const speed = () => {
@@ -5122,15 +5200,14 @@
       return (a && z && z.t > a.t) ? (z.y - a.y) / (z.t - a.t) : 0;
     };
     grab.addEventListener("pointerdown", e => {
-      if (!e.isPrimary || e.button !== 0 || pointerId !== null || !composerOpen()) return;
+       if (comp.dataset.flow === 'leaving' || !e.isPrimary || e.button !== 0 || pointerId !== null || !composerOpen()) return;
       pointerId = e.pointerId;
       sy = e.clientY; dy = 0;
       height = Math.max(1, panel.offsetHeight);
-      const transform = getComputedStyle(panel).transform;
-      baseY = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
+      fluidMotion.interrupt(panel); fluidMotion.held(comp);
       pts.length = 0; note(e.clientY);
       panel.classList.add("is-dragging");
-      panel.style.transform = "translateY(" + baseY + "px)";
+      fluidMotion.follow(comp,0,height);
       grab.setPointerCapture(pointerId);
       e.preventDefault();
     });
@@ -5138,9 +5215,7 @@
       if (e.pointerId !== pointerId || !composerOpen()) return;
       dy = Math.max(0, e.clientY - sy);
       note(e.clientY);
-      panel.style.transform = "translateY(" + (baseY + dy) + "px)";
-      sc.style.transition = "none";
-      sc.style.opacity = String(Math.max(0, 1 - dy / height));
+      fluidMotion.follow(comp,dy,height);
     });
     function release(e) {
       if (e.pointerId !== pointerId) return;
@@ -5151,13 +5226,7 @@
         (dy > CLOSE_PX || (dy > FLICK_MIN && speed() > FLICK_V));
       if (grab.hasPointerCapture(id)) grab.releasePointerCapture(id);
       panel.classList.remove("is-dragging");
-      panel.style.transform = "";
-      sc.style.transition = "";
-      sc.style.opacity = "";
-      if (dismiss) {
-        comp.style.setProperty("--tlc-exit-y", (baseY + dy + 64) + "px");
-        closeComposer();
-      }
+      fluidMotion.settle(comp,panel,dismiss ? closeComposer : null,speed());
     }
     grab.addEventListener("pointerup", release);
     grab.addEventListener("pointercancel", release);
@@ -5712,17 +5781,30 @@
       if (!ok) return;
       const cur = listOf(id) || l;
       const isDraft = cur === draftList;
+      const li = state.booklists.indexOf(cur);
       if (isDraft) draftList = null;
       else {
-        const i = state.booklists.indexOf(cur);
-        if (i >= 0) state.booklists.splice(i, 1);
+        if (li >= 0) state.booklists.splice(li, 1);
       }
       if (isDraft) syncListsFromState();   /* 草稿不在 state 里：只需重灌工作副本 */
       save();
       syncListsFromState();
       closeListSheet();
       renderLists();
-      toast("已删除书单《" + l.name + "》");
+      toast("已删除书单《" + l.name + "》", {
+        ms: 5000, countdown: true,
+        action: {
+          label: "撤销",
+          fn: () => {
+            if (isDraft) draftList = cur;
+            else state.booklists.splice(Math.min(li < 0 ? 0 : li, state.booklists.length), 0, cur);
+            save();
+            syncListsFromState();
+            renderLists();
+            toast("已恢复书单《" + l.name + "》");
+          }
+        }
+      });
     });
   }
 
@@ -6294,7 +6376,7 @@
         }));
         const done = Math.min(i + 3, todo.length);
         if (done % 15 === 0 || done === todo.length) {
-          toast("补全资料 " + done + "/" + todo.length + " · 成功 " + ok);
+          toast("补全资料 " + done + "/" + todo.length + " · 成功 " + ok, { kind: "think", ms: 1400 });
         }
         if (done % 15 === 0) stashBooks();
       }
@@ -6380,15 +6462,21 @@
       .forEach(s => { html += '<div class="me-card is-danger"><div class="set-list">' + rowHtml(s) + '</div></div>'; });
     host.innerHTML = html;
 
+    $$("#setList [data-set]").forEach(el => { el.setAttribute("role","switch"); el.setAttribute("aria-checked",String(el.classList.contains("is-on"))); });
     $$("[data-set]").forEach(el => el.addEventListener("click", () => {
       const s = vis[+el.dataset.set];
       const next = !el.classList.contains("is-on");
       s.set(next);
       el.classList.toggle("is-on", next);
+      el.setAttribute("aria-checked",String(next));
     }));
     $$("#setList .set-row").forEach(row => {
       const s = vis[+row.dataset.act];
-      if (s && s.act) row.addEventListener("click", () => s.act());
+      if (s && s.act) {
+        row.setAttribute('role','button');row.tabIndex=0;
+        row.addEventListener('click', () => s.act());
+        row.addEventListener('keydown',e=>{if(e.target===row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();row.click();}});
+      }
     });
   }
 
@@ -6405,14 +6493,14 @@
     const wan = chars >= 10000 ? (chars / 10000).toFixed(chars >= 100000 ? 0 : 1).replace(/\.0$/, "") : "";
     const charTxt = wan ? wan + "<i>万字</i>" : chars + "<i>字</i>";
     const cells = [
-      { wide: 1, tab: "record", dot: "var(--blue)", txt: charTxt, lab: "日记累计" },
-      { tab: "record", dot: "var(--amber)", txt: state.notes.length, lab: "篇日记" },
-      { tab: "shelf", dot: "var(--green)", txt: BOOKS.length, lab: "本书" },
-      { tab: "booklist", dot: "var(--teal)", txt: (state.booklists || []).length, lab: "册书单" }
+      { wide: 1, tab: "record", dot: "var(--blue)", txt: charTxt, lab: "累计书写" },
+      { tab: "record", dot: "var(--amber)", txt: state.notes.length, lab: "日记" },
+      { tab: "shelf", dot: "var(--green)", txt: BOOKS.length, lab: "书籍" },
+      { tab: "booklist", dot: "var(--teal)", txt: (state.booklists || []).length, lab: "书单" }
     ];
     wrap.innerHTML =
       '<div class="me-gttl me-gttl-row">阅读足迹' +
-        '<button class="me-rep-link" id="meRep" type="button">阅迹报告 ›</button></div>' +
+        '<button class="me-rep-link" id="meRep" type="button">阅迹报告　›</button></div>' +
       '<div class="me-foot">' +
         cells.map(c =>
           '<button class="me-fc' + (c.wide ? " is-wide" : "") + '" data-tab="' + c.tab + '" type="button" aria-label="' + c.lab + " " + String(c.txt).replace(/<[^>]*>/g, "") + '">' +
@@ -6429,7 +6517,7 @@
     state.theme = t;
     document.body.dataset.theme = t;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", t === "dark" ? "#111816" : "#f5f6f5");
+    if (meta) meta.setAttribute("content", t === "dark" ? "#101012" : "#ffffff");
     syncNativeStatusBar(t);   /* 原生壳里让系统状态栏跟着换底色与图标色 */
     /* #69：把主题落到原生 SharedPreferences —— 下次冷启动 MainActivity 在
        super.onCreate 之前读它，深色主题的开屏底色就能跟上来（网页版无此插件，跳过）。 */
@@ -6539,31 +6627,7 @@
     if (btn) switchTab(btn.dataset.tab);
   });
 
-  /* 底栏是浮在页面之上的一层：手指落在它上面上下滑，浏览器不会把滚动转交下去
-     （底栏自己不可滚，它下面那个 .page 也不在它的祖先链上），于是「在底栏上划
-     不动内容」。这里手动把垂直位移转给当前页：位移量按手指走，方向与「拖内容」
-     一致（手指下滑 → 内容跟着下来 → scrollTop 减小）。
-     只认垂直分量 —— 横向一律不碰，那是点击与将来的 tab 滑动的地盘。 */
-  (function () {
-    let sy = 0, sx = 0, target = null;
-    const bar = byId("tabbar");
-    bar.addEventListener("touchstart", e => {
-      if (e.touches.length !== 1) { target = null; return; }
-      sy = e.touches[0].clientY; sx = e.touches[0].clientX;
-      target = $(".page.is-active");
-    }, { passive: true });
-    bar.addEventListener("touchmove", e => {
-      if (!target || e.touches.length !== 1) return;
-      const dy = e.touches[0].clientY - sy;
-      const dx = e.touches[0].clientX - sx;
-      if (Math.abs(dy) <= Math.abs(dx)) return;
-      target.scrollTop -= dy;
-      sy = e.touches[0].clientY; sx = e.touches[0].clientX;
-    }, { passive: true });
-    bar.addEventListener("touchend", () => { target = null; }, { passive: true });
-    bar.addEventListener("touchcancel", () => { target = null; }, { passive: true });
-  })();
-
+  /* 横向滑动、垂直转交与点击去重由底栏统一处理。 */
   /* 11. 翻页阅读器（整节删除）
      阅迹是「读书记录」，不是阅读器 —— pgHTML / openReader / flip / updateReaderBar
      以及 #reader 的翻页手势与左右方向键全部随「翻开这本书」一起下线。
@@ -6600,7 +6664,7 @@
       v = getComputedStyle(document.documentElement)
         .getPropertyValue("--cover-bg").trim();
     } catch (e) { /* 忽略 */ }
-    return v || "#f5f6f5";
+    return v || "#ffffff";
   }
 
   function bootBg() {
@@ -6659,7 +6723,6 @@
     /* #211：新用户路径 —— 启动封面撤了之后才问恢复（cfm 弹窗 z 85 在封面 90 之下，
        天幕还挂着时弹了也看不见）。老用户路径在 init() 里。 */
     setTimeout(() => { Snap.checkRestore(); }, 950);
-    dailyArm();   /* #215：点进 App 也安排一签 —— dailyBusy() 会给登录门/引导让位 */
   }
   byId("launchBtn").addEventListener("click", enterApp);
   byId("launchSkip").addEventListener("click", enterApp);
@@ -6896,7 +6959,7 @@
          网页铺满整屏、自己画到屏顶，所以既不设 overlays、也不再给原生送底色 ——
          那条「自画色条」连同 `setBackgroundColor` 一起撤了（它们会在网页自己的画面上盖一层）。
          现在还用得着 --sb-top 的地方只剩**图标明暗**：深底的面片（裁剪台/大图页）要浅色图标。 */
-      applyStatusBar(statusBarTopColor() || (dark ? "#111816" : "#f5f6f5"), sb, P);
+      applyStatusBar(statusBarTopColor() || (dark ? "#101012" : "#ffffff"), sb, P);
     } catch (e) { /* 插件未就绪 / 网页版：静默放过，默认样式本身也是对的 */ }
   }
 
@@ -7074,9 +7137,8 @@
     /* 浮层都关完了，才轮到视角：日历视角不是浮层，但它同样是「能退回去」的一层 ——
        返回键先回到列表，再按一次才轮到退出 App。 */
     if (recViewOn === "cal") { setRecView("list"); return true; }
-    /* #242：找书展开 / 书库展开同理（排在浮层之后：详情盖在找书上时先收详情） */
+    /* #242：找书展开（排在浮层之后：详情盖在找书上时先收详情） */
     if (findOpen) { closeShelfFind(); return true; }
-    if (vaultOpen && currentTab === "shelf") { vaultOpen = false; renderShelf(); return true; }
     return false;
   }
 
@@ -7252,7 +7314,8 @@
     });
   }
 
-  function setupSheetDrag() {    const SLOP = 8, INPUT_SLOP = 14, CLOSE_PX = 110, FLICK_MIN = 36, FLICK_V = 0.5;
+  function setupSheetDrag() {
+    const SLOP = 7, INPUT_SLOP = 14, CLOSE_PX = 110, FLICK_MIN = 36, FLICK_V = .55;
     let host = null, body = null, scrim = null, tracking = false, owned = false, adjusted = false;
     let fromInput = false;
     let sx = 0, sy = 0, dy = 0, h = 1;
@@ -7266,10 +7329,10 @@
       if (pts.length > 6) pts.shift();            /* 真机 ~16ms 一帧 → 窗口约 100ms */
     }
     function speed() {
-      const a = pts[0], z = pts[pts.length - 1];
-      if (!a || !z || z === a) return 0;
-      const dt = z.t - a.t;
-      return dt > 0 ? (z.y - a.y) / dt : 0;       /* px/ms */
+      const z = pts[pts.length - 1];
+      if(!z)return 0;
+      const a = pts.find(p => z.t-p.t <= 115);
+      return a && z.t > a.t ? (z.y-a.y)/(z.t-a.t) : 0;
     }
 
     /* 这一下是不是真的点在编辑区里？要点在**输入框自己的框**里才算（外扩 2px 容忍
@@ -7291,8 +7354,8 @@
 
     function start(x, y, el, fromEdit, target) {
       const sh = el.parentNode;
-      if (!sh || !sh.classList || !sh.classList.contains("is-open") || el.scrollTop > 0) return false;
-      host = sh; body = el; scrim = sh.querySelector(".sheet-scrim");
+      if (!sh || !sh.classList || !sh.classList.contains('is-open') || sh.dataset.flow === 'leaving' || el.scrollTop > 0) return false;
+      host = sh; body = el; scrim = sh.querySelector('.rt-shade');
       /* #203：记下这条触摸链上**所有还能往上滚的容器**（含 sheet-body 自己）。
          面板级下拉手势原先只看 sheet-body 的 scrollTop —— 而挑书清单
          `#listPickBody .lpk-list` 自己有 `max-height:52vh;overflow-y:auto`，
@@ -7339,7 +7402,8 @@
         const a = document.activeElement;
         if (a && a.blur) a.blur();
       }
-      body.classList.add("is-dragging");     /* 跟手期间停掉 .52s 过渡（CSS 里注明） */
+      fluidMotion.interrupt(body);fluidMotion.held(host);
+      body.classList.add('is-dragging');
       return true;
     }
 
@@ -7350,11 +7414,7 @@
       if (st !== true) return true;          /* 阈值内：再等等，这次手势仍归我们盯着 */
       dy = Math.max(0, my);
       note(y);
-      body.style.transform = "translateY(" + dy + "px)";
-      if (scrim) {
-        scrim.style.transition = "none";
-        scrim.style.opacity = String(Math.max(0, 1 - dy / h));   /* 面板走多少，遮罩淡多少 */
-      }
+      fluidMotion.follow(host,dy,h);
       return true;
     }
 
@@ -7372,32 +7432,54 @@
       if (!tracking) return false;
       if (owned && body && typeof y === "number") { dy = Math.max(0, y - sy); note(y); }
       const y2 = dy, v = speed();
-      const b = body, s = scrim, sh = host;
-      const took = !!b && owned && !back && (y2 > CLOSE_PX || (y2 > FLICK_MIN && v > FLICK_V));
+      const b = body, sh = host, claimed = owned;
+      const limit = Math.min(CLOSE_PX, Math.max(70,h * .24));
+      const took = !!b && claimed && !back && (y2 > limit || (y2 > FLICK_MIN && v > FLICK_V));
       tracking = false; owned = false; body = null; scrim = null; host = null; scrolls = [];
-      if (!b) return false;
-      b.classList.remove("is-dragging");
-      if (!took) {                           /* 弹回：清掉内联值，CSS 过渡自己接上 */
-        b.style.transform = "";
-        if (s) { s.style.transition = ""; s.style.opacity = ""; }
-        return false;
-      }
-      if (s) { s.style.transition = ""; s.style.opacity = "0"; }
-      b.style.transition = "transform .3s var(--ease)";
-      b.style.transform = "translateY(100%)";
-      /* 滑完再清内联（那一刻类规则给的也是 100%，不会跳），然后走收起函数 */
-      setTimeout(function () {
-        b.style.transition = ""; b.style.transform = "";
-        if (s) s.style.opacity = "";
-        const close = SHEET_CLOSE[sh.id];
-        if (close) close(); else sh.classList.remove("is-open");
-      }, 320);
-      return true;
+      if (!b || !claimed) return false;
+      b.classList.remove('is-dragging');
+      fluidMotion.settle(sh,b,took ? SHEET_CLOSE[sh.id] : null,v);
+      return took;
     }
+
+    // 保持每个窗口原本的关闭语义：取消永远不能替用户确认。
+    const more = [
+      ['authSheet','.auth-panel','.auth-mask',closeAuth],
+      ['avaWrap','.ava-sheet','.ava-dim',closeAvaSheet],
+      ['avaSave','.avasave-sheet','.avasave-scrim',closeAvaSave],
+      ['legalPage','.legal-shell',null,closeLegal],
+      ['cfmModal','.cfm-panel',null,()=>closeConfirm(false)],
+      ['draftAsk','.da-panel',null,closeDraftAsk],
+      ['mergeModal','.merge-panel',null,null],
+      ['tlComposer','.tlc-panel','.tlc-scrim',null]
+    ];
+    more.forEach(([id,selector,shade,closer])=>{
+      const sh=byId(id), el=sh && sh.querySelector(selector);
+      if(!el)return;
+      fluidMotion.register(sh,el,shade && sh.querySelector(shade));
+      if(!closer)return;
+      SHEET_CLOSE[id]=closer;
+      el.addEventListener('touchstart',e=>{
+        if(e.touches.length!==1 || e.target.closest('button,input,textarea,select,a,[contenteditable=true]'))return;
+        const t=e.touches[0];adjusted=false;start(t.clientX,t.clientY,el,null,e.target);
+      },{passive:true});
+      el.addEventListener('touchmove',e=>{
+        if(host!==sh || !tracking)return;
+        if(e.touches.length!==1){drop(true);return;}
+        const t=e.touches[0];if(move(t.clientX,t.clientY)&&owned&&e.cancelable)e.preventDefault();
+      },{passive:false});
+      el.addEventListener('touchend',e=>{if(host===sh){const t=e.changedTouches[0];if(drop(false,t&&t.clientY)&&e.cancelable)e.preventDefault();}});
+      el.addEventListener('touchcancel',()=>{if(host===sh)drop(true);});
+      el.addEventListener('mousedown',e=>{
+        if(e.button!==0 || e.target.closest('button,input,textarea,select,a') || e.clientY-el.getBoundingClientRect().top>48)return;
+        if(start(e.clientX,e.clientY,el,null,e.target))e.preventDefault();
+      });
+    });
 
     $$(".sheet").forEach(function (sh) {
       const el = sh.querySelector(".sheet-body");
       if (!el) return;
+      fluidMotion.register(sh,el,sh.querySelector('.sheet-scrim'));
 
       el.addEventListener("touchstart", function (e) {
         if (e.touches.length !== 1) return;
@@ -7416,7 +7498,7 @@
         /* 只有这次手势被我们接管时才拦默认行为 —— 面板内滚动不受影响 */
         if (e.touches.length !== 1) { dropCancelled(); return; }
         const t = e.touches[0];
-        if (move(t.clientX, t.clientY)) e.preventDefault();
+        if (move(t.clientX, t.clientY) && owned && e.cancelable) e.preventDefault();
       }, { passive: false });
 
       el.addEventListener("touchend", function (e) {
@@ -7434,10 +7516,10 @@
       sh.addEventListener("mousedown", function (e) {
         if (e.button !== 0) return;
         const t = e.target;
-        if (!t || !t.closest || !t.closest(".sheet-grab")) return;
+        if (!t || !t.closest || (!t.closest('.sheet-grab') && !(sh.id==='bookSheet' && !t.closest('button') && e.clientY-el.getBoundingClientRect().top<48))) return;
         if (!start(e.clientX, e.clientY, el, null, e.target)) return;
-        owned = true;                        /* 灰条起手：不用判定，直接归我们 */
-        body.classList.add("is-dragging");
+        owned = true;
+        fluidMotion.interrupt(body);fluidMotion.held(sh);body.classList.add('is-dragging');
         e.preventDefault();                  /* 免得拖出一片选区 */
       });
     });
@@ -7689,11 +7771,7 @@
     [26319, 1, 0]
   ];
   /* 上面两张表由 _mk_v215_daily.py 从 _daily_tables.js 原样拼入（生成器有断言校验），
-     本段之后的都是手写：节气月份表 / 择卡逻辑 / 内容数据集 / 弹出流程。 */
-
-  /* 「今天已见」的键：存的是本地日期 "YYYY-MM-DD"。退出登录、清数据都不会抹它
-     —— 抹了反而会多弹一次，无妨，但不追求那个。 */
-  const DAILY_SEEN = "readtrace.dailySeen";
+     本段之后的都是手写：节气月份表 / 择卡逻辑 / 内容数据集。 */
 
   /* 节气固定落在哪个月：顺序与 RT_TERMS 一致（小寒-大寒在 1 月，立春-雨水在 2 月…） */
   const TERM_MONTH = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12];
@@ -7741,15 +7819,32 @@
 
   /* ==== 每日一签 · 诗歌卡（#216）==== 照搬诗歌项目（用户 2026-11-15 点名
      「文件夹里的卡片样式才是我要的，你直接照搬」；源头 Qoder/2026-11-14/bd0af1ad）：
-     失焦单卡舞台 + 真古画卡面（自适应墨色）+ 点卡翻面（原文+白话译文）+ 换一句（作者交错）。
-     语料 window.__CORPUS__（4090 条）由 index.html 里 app.js 之前的 <script src> 先挂
+     失焦单卡舞台 + 真风景图卡面（自适应墨色）+ 点卡翻面（原文+白话译文）。
+     #243 起每天固定一首：撤掉「换一句」与开机自动弹窗（入口只剩「我的」页那一行），
+     并把 season=any 的无季相诗并入当季池 —— 否则这批诗（含用户点名新加的范讽诗）
+     永远轮不到。
+     语料 window.__CORPUS__（4091 条）由 index.html 里 app.js 之前的 <script src> 先挂
      —— file:// 下 fetch 不可用，classic script 是诗歌项目 06 号文档定下的口径；
-     挂载失败安静不弹（maybeShowDaily 有守卫），绝不出错。 */
-  const CORPUS = (typeof window !== "undefined" && window.__CORPUS__) ? window.__CORPUS__ : null;
+     挂载失败安静不画，绝不出错。 */
+  let CORPUS=null,corpusJob;
+  const recentIssues=[];
+  function noteIssue(code){recentIssues.push(code);if(recentIssues.length>20)recentIssues.shift();}
+  function diagnosticText(){const counts={};for(const code of recentIssues)counts[code]=(counts[code]||0)+1;return recentIssues.length?'\n[ReadTrace: '+Object.entries(counts).map(([k,n])=>k+'='+n).join(', ')+']':'';}
+  function prepareDaily(){if(CORPUS)return Promise.resolve(true);if(corpusJob)return corpusJob;corpusJob=Promise.resolve().then(()=>new Promise((resolve,reject)=>{const install=()=>{try{const data=window.__CORPUS__;if(!Array.isArray(data)||!data.length){resolve(false);return;}CORPUS=data;
+    DQ_POOLS=makeDailyPools();
+    DQ_POOLS_T=makeDailyTranslatedPools();
+    DQ_ALL=Array.from({length:data.length},(_,i)=>i);
+    DQ_PIN=makeDailyPins();
+    resolve(true);}catch(e){CORPUS=null;reject(e);}};
+    if(window.__CORPUS__){install();return;}const source=byId('dailyCorpus');if(!source){resolve(false);return;}const script=document.createElement('script');
+    const done=()=>{script.remove();install();};
+    if(source.textContent.trim()){script.text=source.textContent;document.head.appendChild(script);done();}else{script.onload=done;script.onerror=done;script.src=source.dataset.src;document.head.appendChild(script);}})).catch(()=>false).then(ok=>{if(!ok){corpusJob=null;noteIssue('daily_load');}return ok;});
+    return corpusJob;}
 
-  /* 画池 manifest：Met 公版 196 幅。ink 是诗歌项目 build 时按「左 62% 平均亮度、
-     0.355 阈值」用 ffmpeg 测好的结论（04 号文档），这里直接吃，运行时不再量。 */
-  const DAILY_PAINTINGS = [{"file":"hiroshige-78617.jpg","title":"Hiroshige Picture Album (Hiroshige gafu)","artist":"Utagawa Hiroshige II","ink":"dark","mood":"mountain","season":"any"},{"file":"sesshu-54576.jpg","title":"Heron and Willow","artist":"Sesshū Tōyō 雪舟等楊","ink":"dark","mood":"flower","season":"any"},{"file":"muqi-40069.jpg","title":"Tiger","artist":"Muqi","ink":"light","mood":"flower","season":"any"},{"file":"zhao-mengfu-40507.jpg","title":"Grooms and horses","artist":"Zhao Mengfu","ink":"dark","mood":"flower","season":"any"},{"file":"huang-gongwang-36100.jpg","title":"Landscape in the style of Huang Gongwang","artist":"Wang Jian","ink":"dark","mood":"mountain","season":"any"},{"file":"bada-shanren-49145.jpg","title":"Landscape album","artist":"Bada Shanren (Zhu Da)","ink":"dark","mood":"mountain","season":"any"},{"file":"shitao-49181.jpg","title":"Thirty-six Peaks of Mount Huang Recollected","artist":"Shitao (Zhu Ruoji)","ink":"dark","mood":"mountain","season":"any"},{"file":"friedrich-438417.jpg","title":"Two Men Contemplating the Moon","artist":"Caspar David Friedrich","ink":"light","mood":"night","season":"any"},{"file":"kensett-11308.jpg","title":"A Foggy Sky","artist":"John Frederick Kensett","ink":"dark","mood":"water","season":"any"},{"file":"xu-wei-48912.jpg","title":"Poem Composed after Editing Jingan's Literary Works","artist":"Unidentified artist","ink":"dark","mood":"ink","season":"any"},{"file":"gong-xian-51864.jpg","title":"Landscapes with Poems","artist":"Gong Xian","ink":"dark","mood":"ink","season":"any"},{"file":"jmw-turner-382983.jpg","title":"The Farm-Yard with the Cock (Liber Studiorum, part IV, plate 17)","artist":"Joseph Mallord William Turner","ink":"dark","mood":"flower","season":"any"},{"file":"corot-435983.jpg","title":"River with a Distant Tower","artist":"Camille Corot","ink":"light","mood":"water","season":"any"},{"file":"hokusai-37193.jpg","title":"Seaside Village in Winter, from Hokusai’s Album of Realistic Pictures (Hokusai shashin gafu)","artist":"Katsushika Hokusai","ink":"dark","mood":"snow","season":"winter"},{"file":"hokusai-36492.jpg","title":"Storm below Mount Fuji (Sanka no haku u), from the series Thirty-six Views of Mount Fuji (Fugaku sanjūrokkei)","artist":"Katsushika Hokusai","ink":"light","mood":"water","season":"any"},{"file":"hokusai-45816.jpg","title":"Gamecocks","artist":"Katsushika Hokusai","ink":"light","mood":"flower","season":"any"},{"file":"vermeer-437878.jpg","title":"A Maid Asleep","artist":"Johannes Vermeer","ink":"light","mood":"figure","season":"any"},{"file":"vermeer-437881.jpg","title":"Young Woman with a Water Pitcher","artist":"Johannes Vermeer","ink":"light","mood":"figure","season":"any"},{"file":"van-gogh-335538.jpg","title":"Nursery on Schenkweg","artist":"Vincent van Gogh","ink":"light","mood":"figure","season":"any"},{"file":"van-gogh-436531.jpg","title":"Peasant Woman Cooking by a Fireplace","artist":"Vincent van Gogh","ink":"light","mood":"figure","season":"any"},{"file":"van-gogh-849056.jpg","title":"Portrait of Doctor Gachet or Man with a Pipe","artist":"Vincent van Gogh","ink":"dark","mood":"figure","season":"any"},{"file":"wang-hui-41481.jpg","title":"Landscapes after old masters","artist":"Wang Hui","ink":"dark","mood":"mountain","season":"any"},{"file":"wang-hui-65075.jpg","title":"Landscapes after old masters","artist":"Wang Hui","ink":"dark","mood":"mountain","season":"any"},{"file":"wen-zhengming-45780.jpg","title":"Lu Ji’s Essay on Literature","artist":"Wen Zhengming","ink":"light","mood":"ink","season":"any"},{"file":"wen-zhengming-45776.jpg","title":"Summer retreat in the eastern grove","artist":"Wen Zhengming","ink":"dark","mood":"mountain","season":"summer"},{"file":"shen-zhou-45682.jpg","title":"Silent fisherman in an autumn wood","artist":"Shen Zhou","ink":"light","mood":"water","season":"autumn"},{"file":"shen-zhou-45683.jpg","title":"Autumn Colors among Streams and Mountains","artist":"Shen Zhou","ink":"dark","mood":"water","season":"autumn"},{"file":"ni-zan-45636.jpg","title":"Woods and Valleys of Mount Yu","artist":"Ni Zan","ink":"dark","mood":"mountain","season":"any"},{"file":"ni-zan-41154.jpg","title":"Wind among the Trees on the Riverbank","artist":"Ni Zan","ink":"dark","mood":"water","season":"any"},{"file":"qiu-ying-36013.jpg","title":"Lady in a bamboo grove","artist":"Qiu Ying","ink":"light","mood":"flower","season":"any"},{"file":"qiu-ying-44593.jpg","title":"Divinities of the Planets and Constellations","artist":"Qiu Ying","ink":"dark","mood":"figure","season":"any"},{"file":"tang-yin-45772.jpg","title":"Gazing at a Waterfall","artist":"Tang Yin","ink":"dark","mood":"water","season":"any"},{"file":"tang-yin-45773.jpg","title":"Landscapes","artist":"Tang Yin","ink":"light","mood":"mountain","season":"any"},{"file":"dong-qichang-48953.jpg","title":"Landscape with Trees in the Manner of Ni Zan (1301–1374)","artist":"Dong Qichang","ink":"dark","mood":"mountain","season":"any"},{"file":"dong-qichang-48949.jpg","title":"Shaded Dwellings among Streams and Mountains","artist":"Dong Qichang","ink":"light","mood":"water","season":"any"},{"file":"cezanne-435876.jpg","title":"Madame Cézanne (Hortense Fiquet, 1850–1922) in a Red Dress","artist":"Paul Cézanne","ink":"light","mood":"mountain","season":"any"},{"file":"cezanne-435875.jpg","title":"Madame Cézanne (Hortense Fiquet, 1850–1922) in the Conservatory","artist":"Paul Cézanne","ink":"light","mood":"mountain","season":"any"},{"file":"renoir-437424.jpg","title":"Madame Édouard Bernier (Marie-Octavie-Stéphanie Laurens, 1838–1920)","artist":"Auguste Renoir","ink":"light","mood":"mountain","season":"any"},{"file":"renoir-437428.jpg","title":"Still Life with Peaches and Grapes","artist":"Auguste Renoir","ink":"light","mood":"mountain","season":"spring"},{"file":"degas-436134.jpg","title":"Dancer Onstage","artist":"Edgar Degas","ink":"light","mood":"mountain","season":"any"},{"file":"degas-333813.jpg","title":"Édouard Manet, Seated, Holding His Hat","artist":"Edgar Degas","ink":"dark","mood":"mountain","season":"any"},{"file":"manet-334737.jpg","title":"Suzanne Manet at Bellevue","artist":"Edouard Manet","ink":"dark","mood":"mountain","season":"any"},{"file":"manet-337430.jpg","title":"The Convalescent (Suzanne Manet)","artist":"Edouard Manet","ink":"light","mood":"mountain","season":"any"},{"file":"sisley-437686.jpg","title":"Rue Eugène Moussoir at Moret: Winter","artist":"Alfred Sisley","ink":"light","mood":"snow","season":"winter"},{"file":"sisley-437683.jpg","title":"Sahurs Meadows in Morning Sun","artist":"Alfred Sisley","ink":"light","mood":"mountain","season":"any"},{"file":"pissarro-437307.jpg","title":"Poplars, Eragny","artist":"Camille Pissarro","ink":"light","mood":"mountain","season":"any"},{"file":"pissarro-742526.jpg","title":"Wooded Lane in Pontoise","artist":"Camille Pissarro","ink":"dark","mood":"mountain","season":"any"},{"file":"courbet-436012.jpg","title":"The Fishing Boat","artist":"Gustave Courbet","ink":"light","mood":"water","season":"any"},{"file":"courbet-436009.jpg","title":"A Brook in a Clearing (possibly \"Brook, Valley of Fontcouverte; Study\")","artist":"Gustave Courbet","ink":"light","mood":"mountain","season":"any"},{"file":"millet-437093.jpg","title":"Mercury and Battus","artist":"Francisque Millet","ink":"light","mood":"mountain","season":"any"},{"file":"millet-437098.jpg","title":"Shepherdess Seated on a Rock","artist":"Jean-François Millet","ink":"light","mood":"mountain","season":"any"},{"file":"daubigny-826362.jpg","title":"Frontispiece from \"Voyage en bateau\"","artist":"Charles-François Daubigny","ink":"dark","mood":"mountain","season":"any"},{"file":"daubigny-436090.jpg","title":"Landscape with a Sunlit Stream","artist":"Charles-François Daubigny","ink":"light","mood":"water","season":"any"},{"file":"boudin-435751.jpg","title":"Village by a River","artist":"Eugène Boudin","ink":"light","mood":"water","season":"any"},{"file":"boudin-744059.jpg","title":"The Pardon of Saint-Anne-La-Palud","artist":"Eugène Boudin","ink":"dark","mood":"mountain","season":"any"},{"file":"jongkind-335611.jpg","title":"Dutch Fishing Boats; verso: Sketches of Boats","artist":"Johan Barthold Jongkind","ink":"dark","mood":"water","season":"any"},{"file":"jongkind-436787.jpg","title":"The Pont Neuf","artist":"Johan Barthold Jongkind","ink":"light","mood":"mountain","season":"any"},{"file":"constable-435921.jpg","title":"Mrs. James Pulham Sr. (Frances Amys, ca. 1766–1856)","artist":"John Constable","ink":"light","mood":"mountain","season":"any"},{"file":"constable-375834.jpg","title":"A Mill Near Colchester","artist":"John Constable","ink":"light","mood":"mountain","season":"any"},{"file":"gainsborough-341784.jpg","title":"Open Landscape with Herdsman, Cows, and Sheep","artist":"Thomas Gainsborough","ink":"dark","mood":"mountain","season":"any"},{"file":"gainsborough-436432.jpg","title":"Queen Charlotte","artist":"Thomas Gainsborough","ink":"light","mood":"mountain","season":"any"},{"file":"sargent-12462.jpg","title":"Violet Sargent","artist":"John Singer Sargent","ink":"dark","mood":"mountain","season":"any"},{"file":"sargent-12475.jpg","title":"Woman with Collie","artist":"John Singer Sargent","ink":"dark","mood":"figure","season":"any"},{"file":"homer-341750.jpg","title":"Fire-Works on the Night of the Fourth of July (from \"Harper's Weekly,\" Vol. XII)","artist":"Winslow Homer","ink":"light","mood":"night","season":"any"},{"file":"homer-348612.jpg","title":"Gathering Berries (from \"Harper's Weekly,\" Vol. XVIII)","artist":"Winslow Homer","ink":"light","mood":"mountain","season":"any"},{"file":"eakins-10828.jpg","title":"The Writing Master","artist":"Thomas Eakins","ink":"light","mood":"ink","season":"any"},{"file":"eakins-10825.jpg","title":"Signora Gomez d'Arza","artist":"Thomas Eakins","ink":"light","mood":"mountain","season":"any"},{"file":"chase-10471.jpg","title":"Alice Gerson in Prospect Park","artist":"William Merritt Chase","ink":"light","mood":"mountain","season":"winter"},{"file":"chase-10470.jpg","title":"Lady in Black","artist":"William Merritt Chase","ink":"light","mood":"figure","season":"any"},{"file":"twachtman-14202.jpg","title":"Arques-la-Bataille","artist":"John Henry Twachtman","ink":"light","mood":"mountain","season":"any"},{"file":"twachtman-12842.jpg","title":"Arques-la-Bataille","artist":"John Henry Twachtman","ink":"light","mood":"mountain","season":"any"},{"file":"lan-ying-49019.jpg","title":"Hermit-Fisherman on a Spring River","artist":"Lan Ying","ink":"light","mood":"water","season":"spring"},{"file":"lan-ying-49021.jpg","title":"Landscapes after Song and Yuan masters","artist":"Lan Ying","ink":"dark","mood":"mountain","season":"any"},{"file":"chen-hongshou-37396.jpg","title":"Figures, flowers, and landscapes","artist":"Chen Hongshou","ink":"dark","mood":"flower","season":"any"},{"file":"chen-hongshou-44759.jpg","title":"Landscapes, Figures, and Flowers","artist":"Chen Hongshou","ink":"dark","mood":"flower","season":"any"},{"file":"kuncan-39557.jpg","title":"Wooded Mountains at Dusk","artist":"Kuncan","ink":"light","mood":"night","season":"any"},{"file":"kuncan-53564.jpg","title":"Landscape","artist":"Unidentified artist","ink":"light","mood":"mountain","season":"any"},{"file":"hongren-40020.jpg","title":"The Sound of Spring in a Lonely Valley","artist":"Hongren","ink":"dark","mood":"mountain","season":"spring"},{"file":"hongren-63339.jpg","title":"A Page from the Jie Zi Yuan","artist":"Hongren","ink":"light","mood":"mountain","season":"any"},{"file":"wang-shimin-40019.jpg","title":"Landscape in the style of Huang Gongwang","artist":"Wang Shimin","ink":"dark","mood":"mountain","season":"any"},{"file":"wang-shimin-49106.jpg","title":"Landscape after Huang Gongwang","artist":"Wang Shimin","ink":"dark","mood":"mountain","season":"any"},{"file":"wang-jian-49113.jpg","title":"Landscapes in the styles of old masters","artist":"Wang Jian","ink":"light","mood":"mountain","season":"any"},{"file":"wang-jian-41484.jpg","title":"Lofty Scholar among Streams and Mountains, in the manner of Juran","artist":"Wang Jian","ink":"light","mood":"figure","season":"any"},{"file":"wang-yuanqi-49187.jpg","title":"Wangchuan Villa","artist":"Wang Yuanqi","ink":"light","mood":"mountain","season":"any"},{"file":"wang-yuanqi-41487.jpg","title":"Landscape in the Styles of Huang Gongwang and Gao Kegong","artist":"Wang Yuanqi","ink":"light","mood":"mountain","season":"any"},{"file":"yun-shouping-49164.jpg","title":"Carnations and amaranthus","artist":"Yun Shouping","ink":"dark","mood":"mountain","season":"any"},{"file":"yun-shouping-49163.jpg","title":"After Three Rubbings","artist":"Yun Shouping","ink":"dark","mood":"mountain","season":"any"},{"file":"jin-nong-36432.jpg","title":"Plum blossoms","artist":"Jin Nong","ink":"dark","mood":"flower","season":"winter"},{"file":"jin-nong-51894.jpg","title":"Poems on Paintings, Written for Ma Yueguan","artist":"Jin Nong","ink":"dark","mood":"ink","season":"any"},{"file":"hua-yan-49239.jpg","title":"White Peony and Rocks","artist":"Hua Yan","ink":"dark","mood":"flower","season":"any"},{"file":"hua-yan-904034.jpg","title":"Landscape after Hua Yan","artist":"Liu Yanchong","ink":"dark","mood":"mountain","season":"any"},{"file":"li-shan-931205.jpg","title":"Scholar beneath an old tree","artist":"Li Shan","ink":"light","mood":"figure","season":"any"},{"file":"li-shan-49241.jpg","title":"Ink bamboo","artist":"Li Shan","ink":"dark","mood":"flower","season":"any"},{"file":"gao-fenghan-49237.jpg","title":"Landscapes and calligraphy","artist":"Gao Fenghan","ink":"dark","mood":"ink","season":"any"},{"file":"gao-fenghan-49238.jpg","title":"Chrysanthemums by a rock","artist":"Gao Fenghan","ink":"dark","mood":"flower","season":"autumn"},{"file":"zhao-zhiqian-36161.jpg","title":"Peony","artist":"Zhao Zhiqian","ink":"dark","mood":"flower","season":"any"},{"file":"zhao-zhiqian-54308.jpg","title":"The Lingshouhua Studio","artist":"Zhao Zhiqian","ink":"dark","mood":"mountain","season":"any"},{"file":"ren-bonian-37393.jpg","title":"Zhong Kui","artist":"Ren Yi (Ren Bonian)","ink":"dark","mood":"mountain","season":"any"},{"file":"ren-bonian-39715.jpg","title":"Scholar on a rock","artist":"Ren Yi (Ren Bonian)","ink":"dark","mood":"figure","season":"any"},{"file":"ma-yuan-36037.jpg","title":"Viewing the Moon under a Pine Tree","artist":"Ma Yuan","ink":"light","mood":"night","season":"any"},{"file":"ma-yuan-40086.jpg","title":"Scholar viewing a waterfall","artist":"Ma Yuan","ink":"light","mood":"figure","season":"any"},{"file":"xia-gui-36141.jpg","title":"Returning Home in a Driving Rain","artist":"Xia Gui","ink":"light","mood":"water","season":"any"},{"file":"xia-gui-36005.jpg","title":"Mountain Market, Clearing Mist","artist":"Xia Gui","ink":"light","mood":"mountain","season":"any"},{"file":"guo-xi-39668.jpg","title":"Old Trees, Level Distance","artist":"Guo Xi","ink":"light","mood":"mountain","season":"any"},{"file":"guo-xi-36049.jpg","title":"Streams and Mountains Without End","artist":"Unidentified artist","ink":"light","mood":"water","season":"any"},{"file":"fan-kuan-40002.jpg","title":"Landscape in the style of Fan Kuan","artist":"Unidentified artist","ink":"light","mood":"mountain","season":"any"},{"file":"fan-kuan-701452.jpg","title":"Mountain Scenery with Streams and Pavilions in the Style of Fan Kuan","artist":"Wang Jian","ink":"light","mood":"water","season":"any"},{"file":"li-tang-40051.jpg","title":"Duke Wen of Jin Recovering His State","artist":"Li Tang","ink":"light","mood":"mountain","season":"any"},{"file":"li-tang-45673.jpg","title":"Landscape of the four seasons","artist":"Unidentified artist","ink":"light","mood":"mountain","season":"any"},{"file":"liu-songnian-40987.jpg","title":"Snowy landscape with rustic riverside retreat","artist":"Liu Songnian","ink":"light","mood":"water","season":"winter"},{"file":"liu-songnian-51575.jpg","title":"Garden estate","artist":"Unidentified artist","ink":"light","mood":"mountain","season":"any"},{"file":"dai-jin-44699.jpg","title":"Returning home through the snow","artist":"Dai Jin","ink":"light","mood":"snow","season":"winter"},{"file":"dai-jin-44703.jpg","title":"Li Bai gazing at the waterfall on Mount Lu","artist":"Zhong Li","ink":"light","mood":"water","season":"any"},{"file":"wu-wei-51291.jpg","title":"The Immortal, Zhong li","artist":"Unidentified artist","ink":"light","mood":"mountain","season":"any"},{"file":"wu-wei-36138.jpg","title":"Listening to the Zither Among Streams and Pines","artist":"Xie Shichen","ink":"light","mood":"water","season":"any"},{"file":"wen-jia-36135.jpg","title":"Landscape dedicated to Xiang Yuanbian","artist":"Wen Jia","ink":"dark","mood":"mountain","season":"any"},{"file":"wen-jia-48879.jpg","title":"Letter to Yao Zhi","artist":"Wen Jia","ink":"dark","mood":"ink","season":"any"},{"file":"qian-gu-48901.jpg","title":"Gathering at the Orchid Pavilion","artist":"Qian Gu","ink":"dark","mood":"flower","season":"any"},{"file":"qian-gu-48910.jpg","title":"Lofty mountains","artist":"Hou Maogong","ink":"dark","mood":"mountain","season":"any"},{"file":"chen-chun-45797.jpg","title":"Garden Flowers","artist":"Chen Chun","ink":"light","mood":"flower","season":"any"},{"file":"chen-chun-45804.jpg","title":"Poem on the Double Ninth ｆestival","artist":"Chen Chun","ink":"dark","mood":"ink","season":"any"},{"file":"lu-zhi-45815.jpg","title":"Planting Chrysanthemums","artist":"Lu Zhi","ink":"dark","mood":"flower","season":"autumn"},{"file":"lu-zhi-44606.jpg","title":"Natural Rock Bridge","artist":"Lu Zhi","ink":"dark","mood":"water","season":"any"},{"file":"mi-wanzhong-48967.jpg","title":"Couplet from Song Zhiwen’s poem “Ascending the Pavilion at the Monastery of Meditative Concentration”","artist":"Mi Wanzhong","ink":"light","mood":"ink","season":"any"},{"file":"fu-shan-48458.jpg","title":"Incense burner with characters \"longevity, mountain, fortune, sea\" (shou shan fu hai)","artist":"Anonymous","ink":"light","mood":"water","season":"any"},{"file":"zha-shibiao-49130.jpg","title":"Old Man Boating on a River","artist":"Zha Shibiao","ink":"dark","mood":"figure","season":"any"},{"file":"zha-shibiao-51640.jpg","title":"Landscape with White-Breasted Crows","artist":"Zha Shibiao","ink":"light","mood":"mountain","season":"any"},{"file":"xiao-yuncong-60764.jpg","title":"Landscapes of Taiping Prefecture","artist":"Xiao Yuncong","ink":"light","mood":"mountain","season":"any"},{"file":"wu-hong-40104.jpg","title":"Quatrain on yellow roses","artist":"Empress Yang Meizi","ink":"dark","mood":"water","season":"any"},{"file":"fan-qi-72263.jpg","title":"Landscapes","artist":"Fan Qi","ink":"dark","mood":"mountain","season":"any"},{"file":"fan-qi-49131.jpg","title":"Landscapes painted for Yuweng","artist":"Fan Qi","ink":"dark","mood":"mountain","season":"any"},{"file":"ye-xin-44521.jpg","title":"Landscapes","artist":"Ye Xin","ink":"dark","mood":"mountain","season":"any"},{"file":"ye-xin-36090.jpg","title":"White Crane Mountain, leaf from Album for Zhou Lianggong","artist":"Ye Xin","ink":"dark","mood":"flower","season":"any"},{"file":"huang-shen-45684.jpg","title":"Poem for Hanwen","artist":"Shen Zhou","ink":"dark","mood":"ink","season":"any"},{"file":"huang-shen-49549.jpg","title":"Anchorage on a rainy night","artist":"Shen Zhou","ink":"dark","mood":"night","season":"any"},{"file":"luo-ping-49254.jpg","title":"Drinking in the Bamboo Garden on the Lantern Festival","artist":"Luo Ping","ink":"dark","mood":"flower","season":"any"},{"file":"luo-ping-49459.jpg","title":"Bird","artist":"Ju Chao","ink":"dark","mood":"flower","season":"any"},{"file":"sesson-45072.jpg","title":"Landscape","artist":"Sesson Shūkei","ink":"light","mood":"mountain","season":"any"},{"file":"sesson-53231.jpg","title":"Seven Sages of the Bamboo Grove","artist":"Sesson Shūkei","ink":"light","mood":"flower","season":"any"},{"file":"kano-motonobu-829385.jpg","title":"Birds and Flowers","artist":"Kano Motonobu","ink":"light","mood":"flower","season":"any"},{"file":"kano-motonobu-53233.jpg","title":"Bo Ya Plays the Qin as Zhong Ziqi Listens","artist":"Kano Motonobu","ink":"light","mood":"mountain","season":"any"},{"file":"hasegawa-tohaku-45744.jpg","title":"Autumn Grasses","artist":"Anonymous","ink":"dark","mood":"mountain","season":"autumn"},{"file":"hasegawa-tohaku-845141.jpg","title":"Portrait of Sen no Rikyū with his Death Poem","artist":"Unidentified artist","ink":"light","mood":"figure","season":"any"},{"file":"tawaraya-sotatsu-48923.jpg","title":"Moon and Autumn Grasses","artist":"Tawaraya Sōtatsu","ink":"light","mood":"night","season":"autumn"},{"file":"tawaraya-sotatsu-65586.jpg","title":"“Trees Encoiled in Vines of Ivy” (Yadorigi)","artist":"Tawaraya Sōtatsu","ink":"light","mood":"mountain","season":"any"},{"file":"ogata-korin-57816.jpg","title":"One Hundred Newly Selected Designs by Kōrin (Kōrin shinsen hyakuzu)","artist":"Ogata Kōrin","ink":"dark","mood":"mountain","season":"any"},{"file":"ogata-korin-42616.jpg","title":"Preliminary Drawing of Three Deer Mounted on a Hanging-scroll Painting of Flowering Bush Clover","artist":"Ogata Kōrin","ink":"dark","mood":"flower","season":"any"},{"file":"sakai-hoitsu-57658.jpg","title":"Ōson (Hōitsu) Picture Album (Ōson gafu)","artist":"Sakai Hōitsu","ink":"light","mood":"mountain","season":"any"},{"file":"sakai-hoitsu-78056.jpg","title":"Sparrow and Bamboo","artist":"Sakai Hōitsu","ink":"light","mood":"flower","season":"any"},{"file":"maruyama-okyo-897122.jpg","title":"Dragon and Tiger","artist":"Maruyama Ōkyo","ink":"light","mood":"flower","season":"any"},{"file":"maruyama-okyo-53404.jpg","title":"Fish in Summer and Autumn","artist":"Maruyama Ōkyo","ink":"light","mood":"mountain","season":"summer"},{"file":"nagasawa-rosetsu-748263.jpg","title":"Monkey on a Rock; Monkey Trainer with Chinese Children and Puppy","artist":"Nagasawa Rosetsu","ink":"dark","mood":"figure","season":"any"},{"file":"nagasawa-rosetsu-670999.jpg","title":"Drinking Festival of the Eight Immortals of the Wine Cup","artist":"Nagasawa Rosetsu","ink":"light","mood":"mountain","season":"any"},{"file":"ito-jakuchu-53408.jpg","title":"White Plum Blossoms and Moon","artist":"Itō Jakuchū","ink":"light","mood":"night","season":"winter"},{"file":"ito-jakuchu-40462.jpg","title":"Bean Vine","artist":"Itō Jakuchū","ink":"dark","mood":"mountain","season":"any"},{"file":"yosa-buson-853209.jpg","title":"Hanshan and Shide","artist":"Yosa Buson","ink":"light","mood":"mountain","season":"any"},{"file":"yosa-buson-897127.jpg","title":"Hokku on “New Year’s Crow,” with a Painting of a Courtier","artist":"Yosa Buson","ink":"dark","mood":"mountain","season":"any"},{"file":"uragami-gyokudo-53458.jpg","title":"Lingering Rain over Half the Village","artist":"Urakami (Uragami) Gyokudō","ink":"light","mood":"water","season":"any"},{"file":"uragami-gyokudo-829404.jpg","title":"Letter to Shunkin","artist":"Urakami (Uragami) Gyokudō","ink":"dark","mood":"ink","season":"any"},{"file":"watanabe-kazan-845162.jpg","title":"After Ike no Taiga’s “Horse Market in a Mountain Village”","artist":"Watanabe Kazan","ink":"light","mood":"flower","season":"any"},{"file":"watanabe-kazan-45379.jpg","title":"Sketch for the Portrait of Tachihara Suiken","artist":"Watanabe Kazan","ink":"light","mood":"figure","season":"any"},{"file":"kawanabe-kyosai-897141.jpg","title":"Painting and Calligraphy Gathering at the Nakamurarō in Ryōgoku","artist":"Kawanabe Kyōsai","ink":"light","mood":"ink","season":"any"},{"file":"kawanabe-kyosai-45526.jpg","title":"Buffalo and Herdsman","artist":"Kawanabe Kyōsai 河鍋暁斎","ink":"light","mood":"mountain","season":"any"},{"file":"tsukioka-yoshitoshi-815476.jpg","title":"The Spirit of the Deceased Yūgao Entwined in Moonflower Vines, based on the print “The Lady of the Evening Faces,” from the series One Hundred Aspects of the Moon (Tsuki hyakushi: Genji Yūgao no maki)","artist":"Tsukioka Yoshitoshi","ink":"light","mood":"night","season":"any"},{"file":"tsukioka-yoshitoshi-815478.jpg","title":"Murasaki Shikibu at Ishiyamadera Temple, based on the print “The Moon at Ishiyama,” from the series One Hundred Aspects of the Moon (Tsuki hyakushi: Ishiyama no tsuki)","artist":"Tsukioka Yoshitoshi","ink":"light","mood":"night","season":"any"},{"file":"kobayashi-kiyochika-73581.jpg","title":"Use of Electricity during the Siege of Pyongyang","artist":"Kobayashi Kiyochika","ink":"light","mood":"mountain","season":"any"},{"file":"kobayashi-kiyochika-55195.jpg","title":"Print from the series Long Live Japan: One Hundred Victories, One Hundred Laughs","artist":"Kobayashi Kiyochika","ink":"dark","mood":"mountain","season":"any"},{"file":"utagawa-kuniyoshi-51084.jpg","title":"Ochanomizu in the Rain","artist":"Utagawa Kuniyoshi","ink":"light","mood":"water","season":"any"},{"file":"utagawa-kuniyoshi-931213.jpg","title":"Sumo Wrestlers Kagamiiwa Hamanosuke and Koyanagi Tsunekichi, with Judge Sakaigawa Namiemon and Referee Shikimori Kiichirō","artist":"Utagawa Kuniyoshi","ink":"light","mood":"mountain","season":"any"},{"file":"utagawa-kunisada-51087.jpg","title":"Rain of the Fifth Month (Samidare)","artist":"Utagawa Kunisada","ink":"light","mood":"water","season":"any"},{"file":"utagawa-kunisada-812250.jpg","title":"Mitsuuji with Mountain Roses (Yamabuki), from the series “Six Jewel Faces” (Mu tama-gao)","artist":"Utagawa Kunisada","ink":"light","mood":"mountain","season":"any"},{"file":"keisai-eisen-55012.jpg","title":"Rejected Geisha from Passions Cooled by Springtime Snow","artist":"Keisai Eisen","ink":"light","mood":"snow","season":"winter"},{"file":"keisai-eisen-55013.jpg","title":"Rejected Geisha from Passions Cooled by Springtime Snow","artist":"Keisai Eisen","ink":"dark","mood":"snow","season":"winter"},{"file":"kitagawa-utamaro-51137.jpg","title":"“Hour of the Rat: Mistress,” from the series Women’s Daily Customs (Fuzoku bijin tokei)","artist":"Kitagawa Utamaro","ink":"dark","mood":"figure","season":"any"},{"file":"kitagawa-utamaro-37343.jpg","title":"The Dance of the Beach Maidens","artist":"Kitagawa Utamaro","ink":"dark","mood":"figure","season":"any"},{"file":"toshusai-sharaku-37371.jpg","title":"Kabuki Actor Morita Kan’ya VIII as the Palanquin-Bearer in the Play A Medley of Tales of Revenge (Katakiuchi noriaibanashi)","artist":"Tōshūsai Sharaku","ink":"light","mood":"figure","season":"any"},{"file":"toshusai-sharaku-37366.jpg","title":"Segawa Tomisaburō II as Yadorigi in the Play \"Hana Ayame Bunroku Soga\"","artist":"Tōshūsai Sharaku","ink":"light","mood":"mountain","season":"any"},{"file":"suzuki-harunobu-56874.jpg","title":"Visit to a Shrine at the Hour of the Ox (Ushi no toki mairi)","artist":"Suzuki Harunobu","ink":"dark","mood":"mountain","season":"any"},{"file":"suzuki-harunobu-55365.jpg","title":"A Young Man and Women in the Moor of Musashino; Parody of the Akuta River episode of the Tale of Ise (Ise monogatari)","artist":"Suzuki Harunobu","ink":"light","mood":"figure","season":"any"},{"file":"torii-kiyonaga-37015.jpg","title":"Ichikawa Danjūrō  II in the Role of Soga Gorō from the Play \"Yanone\"","artist":"Torii Kiyonaga","ink":"light","mood":"mountain","season":"any"},{"file":"torii-kiyonaga-45257.jpg","title":"A Boating Party under Azuma Bridge","artist":"Torii Kiyonaga","ink":"dark","mood":"water","season":"any"},{"file":"katsukawa-shunsho-36462.jpg","title":"Kabuki Actors Sawamura Sōjūrō III and Segawa Kikunojō III","artist":"Katsukawa Shunshō","ink":"dark","mood":"figure","season":"any"},{"file":"katsukawa-shunsho-36604.jpg","title":"Kabuki Actor Nakamura Denkurō II","artist":"Katsukawa Shunshō","ink":"light","mood":"figure","season":"any"},{"file":"utagawa-toyokuni-57073.jpg","title":"Women at Takanawa Beach","artist":"Utagawa Toyokuni I","ink":"dark","mood":"figure","season":"any"},{"file":"utagawa-toyokuni-56995.jpg","title":"Women and an Infant Boy in a Public Bath House","artist":"Utagawa Toyokuni I","ink":"dark","mood":"figure","season":"any"},{"file":"kubo-shunman-54523.jpg","title":"Tobacco Pouch and Pipe","artist":"Kubo Shunman","ink":"dark","mood":"mountain","season":"any"},{"file":"kubo-shunman-54801.jpg","title":"Spring Rain Collection (Harusame shū), vol. 1: “Offering Incense to the Deity of the Stone” (Yōgōishi), from the series History of Kamakura (Kamakura shi)","artist":"Kubo Shunman","ink":"dark","mood":"water","season":"spring"},{"file":"hosoda-eishi-54837.jpg","title":"Preparing New Year Decorations","artist":"Hosoda Eishi","ink":"light","mood":"mountain","season":"any"},{"file":"hosoda-eishi-57540.jpg","title":"Brocade Prints of the Thirty-six Poetesses (Nishiki zuri onna sanjūrokkasen) 錦摺女三十六歌仙","artist":"Chōbunsai (Hosoda) Eishi , 鳥文斎(細田)栄之","ink":"light","mood":"mountain","season":"any"},{"file":"moon-393543.jpg","title":"Full Moon","artist":"Claude Mellan","ink":"dark","mood":"night","season":"any"},{"file":"moonlight-11979.jpg","title":"Moonlight Marine","artist":"Albert Pinkham Ryder","ink":"light","mood":"night","season":"any"},{"file":"moonlight-339801.jpg","title":"Moonlight","artist":"Joseph Vernet","ink":"light","mood":"night","season":"any"},{"file":"night-54393.jpg","title":"Night Scene","artist":"Yashima Gakutei","ink":"dark","mood":"night","season":"any"},{"file":"dusk-359580.jpg","title":"A Parkland View at Dusk","artist":"William Leighton Leitch","ink":"light","mood":"night","season":"any"},{"file":"starry-389983.jpg","title":"Virgin on a Crescent with a Starry Crown","artist":"Albrecht Dürer","ink":"light","mood":"mountain","season":"any"},{"file":"night-375279.jpg","title":"Night Repairs","artist":"Louis Lozowick","ink":"light","mood":"night","season":"any"}];
+  /* 画池 manifest（#243 换底）：Pexels 免费风景摄影 33 幅（Pexels License，可商用免署名）。
+     原先 196 幅 Met 古画按用户要求整体撤下。ink 按「左 62% 平均亮度、0.355 阈值」
+     离线测好写死（PIL，口径同诗歌项目 04 号文档），运行时不再量。 */
+  const DAILY_PAINTINGS = [{"file":"pexels-30175055.jpg","title":"Misty Mountain Landscape in Bicol","artist":"Pexels","ink":"dark","mood":"mountain","season":"any"},{"file":"pexels-1174123.jpg","title":"Green and Gray Foggy Mountain","artist":"Mike","ink":"dark","mood":"mountain","season":"summer"},{"file":"pexels-1743367.jpg","title":"Fog-covered Mountains","artist":"eberhard grossgasteiger","ink":"light","mood":"mountain","season":"any"},{"file":"pexels-580151.jpg","title":"Mountainous Valley with Evergreen Forest","artist":"Krivec Ales","ink":"dark","mood":"mountain","season":"any"},{"file":"pexels-34040920.jpg","title":"Quiet Path in a Pine Forest","artist":"Helena Jankovicova","ink":"light","mood":"mountain","season":"any"},{"file":"pexels-18630829.jpg","title":"Sunbeam through Dense Trees at Dusk","artist":"Johannes Plenio","ink":"dark","mood":"night","season":"any"},{"file":"pexels-1110504.jpg","title":"Icy Pine Trees in Winter Fog","artist":"Stephan Seeber","ink":"light","mood":"snow","season":"winter"},{"file":"pexels-2403402.jpg","title":"Icy Pine Trees and Barn at Night","artist":"X Y","ink":"light","mood":"night","season":"winter"},{"file":"pexels-355241.jpg","title":"Aerial View of Snow Coated Mountains","artist":"Pixabay","ink":"dark","mood":"snow","season":"winter"},{"file":"pexels-1054218.jpg","title":"Snow-top Mountain Under Clear Sky","artist":"Stephan Seeber","ink":"dark","mood":"snow","season":"winter"},{"file":"pexels-18180985.jpg","title":"Panoramic View of Snowcapped Alpine Peaks","artist":"Pexels","ink":"dark","mood":"mountain","season":"winter"},{"file":"pexels-1557652.jpg","title":"Tree with Reflection on a Mountain Lake","artist":"Pexels","ink":"dark","mood":"water","season":"any"},{"file":"pexels-2131841.jpg","title":"Calm River during Golden Hour","artist":"Quang Nguyen Vinh","ink":"light","mood":"water","season":"any"},{"file":"pexels-5041937.jpg","title":"Sunset over Calm Lake with Boats","artist":"Quang Nguyen Vinh","ink":"dark","mood":"water","season":"summer"},{"file":"pexels-5667505.jpg","title":"Mountain Stream over Mossy Stones","artist":"Pexels","ink":"dark","mood":"water","season":"summer"},{"file":"pexels-6493456.jpg","title":"Sea Waves Crashing on Shore","artist":"ROMAN ODINTSOV","ink":"dark","mood":"water","season":"any"},{"file":"pexels-89098.jpg","title":"Rocks in a Misty Shore under Orange Sky","artist":"Zukiman Mohamad","ink":"dark","mood":"water","season":"autumn"},{"file":"pexels-1475896.jpg","title":"Rocky Beach at Sunset","artist":"Pexels","ink":"light","mood":"water","season":"any"},{"file":"pexels-7053589.jpg","title":"Crescent Moon over a Purple Sky","artist":"Aron Visuals","ink":"light","mood":"night","season":"any"},{"file":"pexels-4160053.jpg","title":"Full Moon Surrounded by Purple Clouds","artist":"Aron Visuals","ink":"light","mood":"night","season":"any"},{"file":"pexels-29268077.jpg","title":"Starry Night Sky with Faint Aurora","artist":"Pexels","ink":"light","mood":"night","season":"any"},{"file":"pexels-27055602.jpg","title":"Cherry Tree in Blossom","artist":"Kseniya Korotkaya","ink":"dark","mood":"flower","season":"spring"},{"file":"pexels-4207620.jpg","title":"Twig with Blooming Cherry Blossoms","artist":"Pexels","ink":"dark","mood":"flower","season":"spring"},{"file":"pexels-7883834.jpg","title":"Cherry Blossom Close-up in Spring","artist":"Garrison Gao","ink":"dark","mood":"flower","season":"spring"},{"file":"pexels-539694.jpg","title":"Pink Water Lily on a Quiet Pond","artist":"Diego Madrigal","ink":"dark","mood":"flower","season":"summer"},{"file":"pexels-7584210.jpg","title":"Green Leaves with Raindrops","artist":"Pexels","ink":"dark","mood":"water","season":"any"},{"file":"pexels-28778308.jpg","title":"Terraced Rice Fields against Misty Mountains","artist":"chien ba","ink":"dark","mood":"mountain","season":"summer"},{"file":"pexels-18701836.jpg","title":"Green Rice Fields in a Mountain Valley","artist":"HONG SON","ink":"dark","mood":"mountain","season":"summer"},{"file":"pexels-3356685.jpg","title":"Autumn Trees with Orange Leaves","artist":"Pexels","ink":"dark","mood":"mountain","season":"autumn"},{"file":"pexels-6056985.jpg","title":"Forest Path Covered with Autumn Leaves","artist":"Skyler Ewing","ink":"light","mood":"mountain","season":"autumn"},{"file":"pexels-3912764.jpg","title":"Great Blue Heron Flying","artist":"Radovan Zierik","ink":"dark","mood":"bird","season":"any"},{"file":"pexels-31239484.jpg","title":"Grey Heron Standing in a Kyoto Stream","artist":"Pexels","ink":"light","mood":"bird","season":"any"},{"file":"pexels-18031650.jpg","title":"White Heron by an Autumn Lake","artist":"Pexels","ink":"dark","mood":"bird","season":"autumn"}];
   /* 画的目录（单文件版由 build_editable 改写成 app/ 前缀 —— 那边没有 assets/ 可依赖） */
   const DAILY_ART_DIR = "assets/daily/paintings/";
 
@@ -7801,7 +7896,8 @@
      语料 1523/4090 带译文，开放数据源能配到的全配了；择句、换句一律先吃
      带译文的池，池子不够厚（<2 条）才退回全量池。 */
   const DQ_HAS_TRANS = function (c) { return !!(c && c.trans && c.trans.length); };
-  const DQ_POOLS = (function () {
+  let DQ_POOLS;
+  function makeDailyPools() {
     if (!CORPUS) return null;
     const by = {};
     for (let i = 0; i < CORPUS.length; i++) {
@@ -7810,8 +7906,9 @@
       (by[c.season] || (by[c.season] = [])).push(i);
     }
     return by;
-  })();
-  const DQ_POOLS_T = (function () {
+  }
+  let DQ_POOLS_T;
+  function makeDailyTranslatedPools() {
     if (!CORPUS) return null;
     const by = {};
     for (let i = 0; i < CORPUS.length; i++) {
@@ -7820,8 +7917,8 @@
       (by[c.season] || (by[c.season] = [])).push(i);
     }
     return by;
-  })();
-  const DQ_ALL = CORPUS ? (function () { const a = []; for (let i = 0; i < CORPUS.length; i++) a.push(i); return a; })() : [];
+  }
+  let DQ_ALL = [];
 
   const _themeCache = {};
   /* 池子偏好：带译文的够 n 条就只吃带译文的，否则退回全量（#219） */
@@ -7860,8 +7957,8 @@
       const byTerm = dqPreferPool(DQ_ALL.filter(function (i) { const c = CORPUS[i]; return c.terms && c.terms.indexOf(termPeriod) >= 0; }), 1);
       const seen = {};
       byTerm.forEach(function (i) { seen[i] = 1; });
-      const poolT = (DQ_POOLS_T[season] || []);
-      const rest = (poolT.length >= 2 ? poolT : (DQ_POOLS[season] || []))
+      const poolT = (DQ_POOLS_T[season] || []).concat(DQ_POOLS_T.any || []);
+      const rest = (poolT.length >= 2 ? poolT : (DQ_POOLS[season] || []).concat(DQ_POOLS.any || []))
         .filter(function (i) { return !seen[i] && (seen[i] = 1); });
       primary = byTerm.concat(rest);
       name = termPeriod;
@@ -7934,7 +8031,7 @@
   function dqCand(e) {
     const key = (e.mood || "") + "|" + (e.season || "") + "|" + (e.lines || []).join("") + "|" + (e.from || "");
     if (_candCache[key]) return _candCache[key];
-    /* 诗的意象标签只算一次，再拿去和 196 张画的标签比对（dailySolve 会逐日算，
+    /* 诗的意象标签只算一次，再拿去和画池 33 幅图的标签比对（dailySolve 会逐日算，
        不能每张画都重跑一遍正则）。 */
     const tags = dqQuoteTags(e);
     const ranked = DAILY_PAINTINGS.map(function (p) {
@@ -7975,6 +8072,24 @@
      （诗歌项目 75 条时代 11 句缺口的教训）。与前一日同句则池内顺延。 */
   const DAILY_EPOCH = jdOfDate(2026, 1, 1);
 
+  /* #243 点名钉日：用户钦点加进来的诗（范讽《题济南城西张寺丞园亭》）按天确定性
+     轮换要排到池尾才轮得上（实测下次自然命中在 2028 年）—— 这里把发布后一周内
+     三个互不相邻的日子钉给它，保证「加了就看得见」；过了钉日照旧自然轮换。 */
+  let DQ_PIN;
+  function makeDailyPins() {
+    const map = {};
+    if (!CORPUS) return map;
+    [[2026, 12, 20], [2026, 12, 24], [2026, 12, 28]].forEach(function (ymd) {
+      for (let i = 0; i < CORPUS.length; i++) {
+        if ((CORPUS[i].from || "").indexOf("范讽") >= 0) {
+          map[jdOfDate(ymd[0], ymd[1], ymd[2])] = i;
+          return;
+        }
+      }
+    });
+    return map;
+  }
+
   function dailySolve(jd) {
     if (jd < DAILY_EPOCH) {
       /* 表前日期（时钟不对 / 预览历史）：稳定哈希兜底，绝不报错 */
@@ -7982,6 +8097,13 @@
       const cand = dqCand(CORPUS[idx]);
       const paint = cand[((jd % cand.length) + cand.length) % cand.length];
       return { idx: idx, paint: paint, theme: dailyThemeOf(jd) };
+    }
+    const pinned = DQ_PIN[jd];
+    if (pinned !== undefined) {
+      const pe = CORPUS[pinned];
+      const pcand = dqCand(pe);
+      const psalt = seedOf((pe.from || "") + (pe.lines || []).join(""));
+      return { idx: pinned, paint: pcand[(psalt + jd) % pcand.length], theme: dailyThemeOf(jd) };
     }
     const occ = {};
     let prevQ = -1, prevP = null, pick = null;
@@ -8004,106 +8126,28 @@
     return pick;
   }
 
-  /* 换一句的作者交错（照搬诗歌项目）：按作者加权轮转 SWRR 生成交错序 —— 每作者
-     weight=条数，每步 current+=weight 取最大者、current-=total；再做相邻同作者
-     消除 pass。连点换句不再「连着五条纳兰性德」（诗歌项目用户实测投诉同款）。 */
-  function authorOf(from) {
-    const head = String(from).split("《")[0];
-    return head.indexOf("·") >= 0 ? head.split("·").pop() : head;
-  }
-
-  const DQ_ORDER = (function () {
-    if (!CORPUS) return null;
-    /* #219：换一句只走带译文的条目 —— 「点开就是没译文的诗」是用户点名的小毛病。
-       语料里带译文的 <40 条（旧语料/异常）时退回全量，链路照旧。 */
-    const basis = [];
-    for (let i = 0; i < CORPUS.length; i++) if (DQ_HAS_TRANS(CORPUS[i])) basis.push(i);
-    const useT = basis.length >= 40 ? basis : null;
-    const buckets = {};
-    const n = useT ? useT.length : CORPUS.length;
-    for (let i = 0; i < n; i++) {
-      const a = authorOf(CORPUS[useT ? useT[i] : i].from);
-      (buckets[a] || (buckets[a] = [])).push(useT ? useT[i] : i);
-    }
-    const sched = [];
-    for (const a in buckets) sched.push({ idxs: buckets[a], w: buckets[a].length, cur: 0, pos: 0 });
-    const order = [];
-    for (let i = 0; i < n; i++) {
-      let best = null;
-      for (let b = 0; b < sched.length; b++) {
-        if (sched[b].pos >= sched[b].idxs.length) continue;
-        sched[b].cur += sched[b].w;
-        if (!best || sched[b].cur > best.cur) best = sched[b];
-      }
-      best.cur -= n;
-      order.push(best.idxs[best.pos++]);
-    }
-    for (let i = 1; i < order.length; i++) {
-      if (authorOf(CORPUS[order[i]].from) !== authorOf(CORPUS[order[i - 1]].from)) continue;
-      for (let j = i + 1; j < order.length; j++) {
-        if (authorOf(CORPUS[order[j]].from) !== authorOf(CORPUS[order[i - 1]].from)) {
-          const t = order[i]; order[i] = order[j]; order[j] = t;
-          break;
-        }
-      }
-    }
-    return order;
-  })();
   /* 本地日期（不用 UTC —— 卡片要在「当地午夜」翻篇） */
   function dailyTodayKey() {
     const t = new Date();
     return t.getFullYear() + "-" + ("0" + (t.getMonth() + 1)).slice(-2) + "-" + ("0" + t.getDate()).slice(-2);
   }
 
-  /* ---- 弹出流程：揭幕后 1.4s 首查；有必经浮层（登录门/恢复询问/确认弹窗/登录表）时
-     每 8s 让位重试，最多 20 次（~2.5 分钟）—— 都没机会就算了，明天再弹。 ---- */
-  let dailyArmed = false, dailyTries = 0;
-
-  function dailyArm() {
-    if (dailyArmed) return;
-    dailyArmed = true;
-    setTimeout(maybeShowDaily, 1400);
-  }
-
-  function dailyBusy() {
-    const ids = ["cfmModal", "obd", "authSheet", "mergeModal"];
-    for (let i = 0; i < ids.length; i++) {
-      const el = byId(ids[i]);
-      if (el && el.classList.contains("is-open")) return true;
-    }
-    return false;
-  }
-
-  /* 自动化环境不自动弹：Playwright/WebDriver 把 navigator.webdriver 置真，
-     53 支探针都在真浏览器里驱动 UI —— 卡片弹出来会挡住它们的点击与量测。
-     真人（真机 / 桌面浏览器）这个值恒为 false，不受影响。
-     要测「真的会弹」的探针（verify_daily）用 addInitScript 把它翻回 false。 */
-  function dailySuppressed() {
-    try { return navigator.webdriver === true; } catch (e) { return false; }
-  }
-
-  function maybeShowDaily() {
-    const sh = byId("dailyCard");
-    if (!sh || sh.classList.contains("is-open")) return;
-    try { if (localStorage.getItem(DAILY_SEEN) === dailyTodayKey()) return; } catch (e) {}
+  /* 每日一签每天首次启动自动推荐一次（#244）：只记「今天自动弹过」，
+     手动从「我的」页打开不消耗这次机会；换一天自动重置。forceKey 预览不写键。 */
+  const DAILY_SEEN = "readtrace.dailySeen";
+  async function maybeShowDaily() {
     if (!hasEntered()) return;
-    if (dailySuppressed()) return;
-    if (dailyBusy()) {
-      if (dailyTries++ < 20) setTimeout(maybeShowDaily, 8000);
-      return;
-    }
-    openDailyCard();
+    try { if (navigator.webdriver === true) return; } catch (e) {} /* 自动化探针不挡点击；真人不受影响 */
+    const today = dailyTodayKey();
+    if (lsGet(DAILY_SEEN) === today) return;
+    if (!await prepareDaily() || dailyTodayKey() !== today || document.hidden || lsGet(DAILY_SEEN) === today) return;
+    if (openDailyCard()) lsSet(DAILY_SEEN, today);
   }
 
   /* ---- 画卡：失焦单卡舞台上的诗歌卡（#216，骨架是 index.html 里的静态 HTML，
-     这里只填内容与状态）。forceKey 传日期时是**预览**（探针/截图用）：画归画，
-     不写「已见」的键。 ---- */
-  const dqState = { idx: -1, paint: null, theme: null, swapCount: 0, swapPos: -1, busy: false };
-
-  function dqTodayJd() {
-    const t = new Date();
-    return jdOfDate(t.getFullYear(), t.getMonth() + 1, t.getDate());
-  }
+     这里只填内容与状态）。#243 起每天固定一首；#244 恢复每天首次启动自动弹一次。
+     forceKey 传日期时是预览（探针/截图用）：画归画，不写「已见」的键。 ---- */
+  const dqState = { idx: -1, paint: null, theme: null };
 
   /* 逐词浮现：行拆 token（英文单词 / 空格 / 单字），最多 24 个动画单元，超出并组
      —— 诗歌项目同款（步进 70ms，动完即静）。 */
@@ -8138,7 +8182,7 @@
     img.onload = function () { img.classList.add("on"); };
     img.onerror = function () { img.classList.remove("on"); };   /* 画不在 → 回散景，卡面不空 */
     img.src = DAILY_ART_DIR + p.file;
-    byId("dqCredit").textContent = "画 · " + p.title + " · " + p.artist + " · The Met Open Access";
+    byId("dqCredit").textContent = "画 · " + p.title + " · " + p.artist + " · Pexels License";
   }
 
   function dqRender(entry, paint, baseDelay) {
@@ -8236,32 +8280,9 @@
     card.setAttribute("aria-pressed", on ? "true" : "false");
   }
 
-  /* 换一句：沿作者交错序走一步；文字先散场（word-out）再换装（210ms 后重渲）。
-     画用「日序 + 换句次数」轮 —— 换句连画也换。 */
-  function dqSwap() {
-    if (!CORPUS || !DQ_ORDER || dqState.busy) return;
-    dqState.busy = true;
-    const card = byId("dqCard");
-    card.classList.remove("flipped");
-    card.setAttribute("aria-pressed", "false");
-    dqState.swapPos = (dqState.swapPos + 1) % DQ_ORDER.length;
-    const idx = DQ_ORDER[dqState.swapPos];
-    dqState.swapCount++;
-    byId("dqQuote").classList.add("leaving");
-    byId("dqAttrib").style.opacity = "0";
-    setTimeout(function () {
-      const entry = CORPUS[idx];
-      const cand = dqCand(entry);
-      const salt = seedOf((entry.from || "") + (entry.lines || []).join(""));
-      const paint = cand[(salt + dqTodayJd() + dqState.swapCount) % cand.length];
-      dqRender(entry, paint, 60);
-      dqState.busy = false;
-    }, 210);
-  }
-
   function openDailyCard(forceKey) {
     const sh = byId("dailyCard");
-    if (!sh || !CORPUS || !DQ_ORDER) return;
+    if (!sh || !CORPUS) return false;
     const key = forceKey || dailyTodayKey();
     const p = key.split("-");
     const jd = jdOfDate(+p[0], +p[1], +p[2]);
@@ -8269,8 +8290,6 @@
     dqState.idx = sol.idx;
     dqState.paint = sol.paint;
     dqState.theme = sol.theme;
-    dqState.swapCount = 0;
-    dqState.swapPos = DQ_ORDER.indexOf(sol.idx);
     const label = sol.theme.label ? " · " + sol.theme.label : "";
     const lunar = lunarLabelOfJd(jd);
     byId("dqMeta").textContent =
@@ -8281,11 +8300,7 @@
     sh.classList.add("is-open");
     sh.setAttribute("aria-hidden", "false");
     dqTiltOn();
-    /* 画出来的才算数：写「今天已见」—— 进程在这之前被杀，明天照旧弹。
-       预览（传了 forceKey）不写：看多少遍都不算「今天已弹过」。 */
-    if (!forceKey) {
-      try { localStorage.setItem(DAILY_SEEN, key); } catch (err) {}
-    }
+    return true;
   }
 
   function closeDailyCard() {
@@ -8299,24 +8314,36 @@
     /* 骨架是静态 HTML，不再 innerHTML 散场 —— 下次 openDailyCard 重渲内容 */
   }
 
-  /* 骨架静态 → 交互只绑一次（init 里调）。点卡 = 翻面、点「换一句」= 换句、
+  /* 骨架静态 → 交互只绑一次（init 里调）。点卡 = 翻面、
      点右上 ✕ = 收下（#217 起这是唯一关闭口，其余任何地方点了都不收）。 */
   function dqBind() {
-    const card = byId("dqCard"), swap = byId("dqSwap"), closeBtn = byId("dqClose");
+    const card = byId("dqCard"), closeBtn = byId("dqClose");
     if (card) {
       card.addEventListener("click", function (e) { e.stopPropagation(); dqFlip(); });
       card.addEventListener("keydown", function (e) {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); dqFlip(); }
       });
     }
-    if (swap) swap.addEventListener("click", function (e) { e.stopPropagation(); dqSwap(); });
     if (closeBtn) closeBtn.addEventListener("click", function (e) { e.stopPropagation(); closeDailyCard(); });
+    if (closeBtn) {
+      let finger=null;
+      closeBtn.addEventListener('touchstart',e=>{finger=e.touches.length===1?e.touches[0].identifier:null;},{passive:true});
+      closeBtn.addEventListener('touchcancel',()=>{finger=null;});
+      closeBtn.addEventListener('touchend',e=>{
+        const t=e.changedTouches[0], id=finger;finger=null;
+        if(!t||id!==t.identifier||e.touches.length)return;
+        if(e.cancelable)e.preventDefault();
+        const r=closeBtn.getBoundingClientRect();
+        if(t.clientX>=r.left&&t.clientX<=r.right&&t.clientY>=r.top&&t.clientY<=r.bottom)closeDailyCard();
+      },{passive:false});
+    }
   }
 
-  /* 探针与调试读数：同一天必同卡、相邻两日必不同、节日/节气命中、翻面口、换句口
+  /* 探针与调试读数：同一天必同卡、相邻两日必不同、节日/节气命中、翻面口
      （只读与驱动，不影响 UI） */
   try {
     window.RTDaily = {
+      ready: prepareDaily,
       corpus: function () { return CORPUS ? CORPUS.length : 0; },
       paintings: function () { return DAILY_PAINTINGS.length; },
       pick: function (s) {
@@ -8339,17 +8366,17 @@
         return (+q[1] === 1 && +q[2] === 1) ? "元旦" : festOfJd(jdOfDate(+q[0], +q[1], +q[2]));
       },
       term: function (s) { const q = s.split("-"); return termOfJd(jdOfDate(+q[0], +q[1], +q[2])); },
-      preview: function (s) { closeDailyCard(); openDailyCard(s); },
+      preview: async function (s) { if (!await prepareDaily()) return false; closeDailyCard(); return openDailyCard(s); },
       flip: function () { dqFlip(); },
-      swap: function () { dqSwap(); },
-      /* 往后 k 步换句的作者名单（探针断言「相邻不同作者」用，不动 UI） */
-      order: function (k) {
-        if (!CORPUS || !DQ_ORDER) return [];
-        const a = [];
-        for (let i = 1; i <= k; i++) {
-          a.push(authorOf(CORPUS[DQ_ORDER[(dqState.swapPos + i) % DQ_ORDER.length]].from));
-        }
-        return a;
+      /* #243 探针口：某首诗在不在「那一天」的候选池（范讽诗必须四季都轮得到） */
+      findFrom: function (kw) {
+        if (!CORPUS) return -1;
+        for (let i = 0; i < CORPUS.length; i++) if ((CORPUS[i].from || "").indexOf(kw) >= 0) return i;
+        return -1;
+      },
+      poolOf: function (s) {
+        const q = s.split("-");
+        return dailyThemeOf(jdOfDate(+q[0], +q[1], +q[2])).primary;
       }
     };
   } catch (e) { /* 极端环境（禁 window 扩展）：安静放过 */ }
@@ -8387,9 +8414,9 @@
     setupUpdateCheck();    /* 原生壳：后台查一次新版本（网页版直接跳过） */
     /* #211：老用户路径 —— 启动层整层不画，开机 1.2s 后若存档空且有快照就问恢复 */
     if (hasEntered()) setTimeout(function () { Snap.checkRestore(); }, 1200);
+    setTimeout(maybeShowDaily, 900);   /* #244：每天首次启动自动推荐一次 */
     remindSync();    /* #212 轮3：开机把提醒档重排上（原生壳才有插件，网页零开销） */
     widgetSync();    /* #214 轮4：开机把在读推上小组件 */
-    dailyArm();      /* #215：开机安排今日一签（揭幕后 1.4s，弹过今天就不再弹） */
     tickStatusTime();
     setInterval(tickStatusTime, 1000);
     /* 封面仓收尾（三条互相独立，都是本地操作，几毫秒量级）：
@@ -8977,7 +9004,7 @@
                                 nickname: profile.nickname || "" },
                      updatedAt: profile.updatedAt })
           .then(() => { markProfileClean(); })
-          .catch(() => {})
+          .catch(() => { noteIssue("profile_sync"); })
       : Promise.resolve(null);
 
     return Promise.all([first, profJob]).then(() => {
@@ -9019,6 +9046,7 @@
   }
 
   function handleSyncError(err) {
+    noteIssue("data_sync");
     /* 静默重试对用户是对的，对排查是灾难：真机上只看到"待同步"却不知道卡在哪。
        留一行控制台痕迹，不改用户可见行为。 */
     if (window.console && console.warn) {
@@ -9504,6 +9532,8 @@
       if (sub) sub.textContent = "点此登录或注册";
     }
     renderAvatarInto(av, acc, profile);
+    av.setAttribute('aria-label', av.classList.contains('has-photo') ? '查看头像' : '个人资料');
+    if(sub)sub.closest('.me-status').classList.toggle('is-waiting',!!acc && ['pending','error'].includes(syncStatus));
     renderProfileCover();
   }
 
@@ -9844,7 +9874,7 @@
     byId("aboutBody").innerHTML =
       '<div class="sheet-grab"></div>' +
       '<div class="about-logo">' +
-        '<img src="assets/logo.svg?v=173" alt="" width="40" height="40" draggable="false">' +
+        '<img src="assets/logo.svg?v=179" alt="" width="40" height="40" draggable="false">' +
         '<div><h3>阅迹 ReadTrace</h3><p>记录读过的书、写下的随笔。</p></div>' +
       '</div>' +
       '<div class="about-ver">' + lbEsc(ver) + '</div>' +
@@ -10134,7 +10164,7 @@
     const imgs = fbDraft.imgs.slice();
     if (btn) { btn.disabled = true; btn.textContent = "发送中…"; }
     Cloud.call({
-      action: "feedback", text: text, mail: mail, images: imgs,
+      action: "feedback", text: text + diagnosticText(), mail: mail, images: imgs,
       ver: localVer ? "v" + localVer : "网页版",
       platform: (window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform()) || "web"
     }).then(function () {
@@ -10173,7 +10203,7 @@
         'maxlength="80" placeholder="方便我们回复你" value="' + lbEsc(acc.email || "") + '">' +
       '<div class="fb-err" id="fbErr"></div>' +
       '<button class="fb-send" id="fbSend" type="button">发送反馈</button>' +
-      '<p class="fb-tip">只用在处理这条反馈上，不会拿去做别的。</p>' +
+      '<p class="fb-tip">只用在处理这条反馈上，不会拿去做别的。 提交时会附上本次运行的错误类别和次数。</p>' +
       '<input type="file" id="fbPhoto" accept="image/*" multiple hidden>';
     renderFbPics();
     byId("fbPhoto").addEventListener("change", function () { fbPick(this); });
@@ -10403,10 +10433,9 @@
     const isReg = obdMode === "register";
     const isRec = obdMode === "recover";
     byId("obTitle").textContent = isLogin ? "欢迎回来" : (isReg ? "创建账号" : "重置密码");
-    byId("obSub").textContent = isLogin
-      ? "邮箱 + 密码，数据跟着账号走。"
-      : (isReg ? "需要邀请码才能注册。注册后会给你一串恢复码，请务必存好。"
-               : "输入邮箱与恢复码，设置新密码。");
+    byId("obSub").textContent = isLogin ? "登录后，继续上次的阅读记录。" : (isReg ? "使用邀请码创建你的阅迹账号。" : "输入邮箱、设置新密码，再填写恢复码。");
+    byId("obPwd").autocomplete = isLogin ? "current-password" : "new-password";
+    byId("obPwd").previousElementSibling.textContent = isRec ? "新密码" : "密码";
     byId("obInviteWrap").hidden = !isReg;
     byId("obRcWrap").hidden = !isRec;
     byId("obPwd").placeholder = isRec ? "新密码（至少 6 位）" : "至少 6 位";
@@ -10790,7 +10819,11 @@
        绑在 #avatar 上而不是头部委托 —— 头部只有一个子元素需要分流，直绑更省事；
        #avatar 是常驻节点（renderAccount 只改它的 class / 文本），绑一次就够。 */
     const avEl = byId("avatar");
-    if (avEl) avEl.addEventListener("click", onMeAvaTap);
+    if (avEl) {
+      avEl.addEventListener('click', onMeAvaTap);
+      avEl.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();avEl.click();}});
+    }
+    byId('meSub').addEventListener('click',e=>{e.stopPropagation();onMeIdTap();});
 
     /* 足迹垫点格子跳对应页（#132，#136 并入四格计数）：委托在 #meFoot 上，重画不掉 */
     const foot = byId("meFoot");
@@ -10858,8 +10891,11 @@
     bind("fbMask", closeFbSheet);         /* #193 问题反馈（点底色 = 算了，草稿整份丢） */
     /* #217：点底色/点整层都不再收 —— 用户点名「只有点击 ✕ 才关闭」；
        收层唯一出口是卡右上那枚 ✕（dqBind 里绑），误触不会再把卡弄丢。 */
-    bind("meDaily", function () { openDailyCard(); });   /* 我的页底部入口：点开今天的签（算「今天已见」） */
-    dqBind();                              /* 点卡翻面 / 换一句 / 右上 ✕ 关闭（骨架静态，绑一次） */
+    bind("meDaily", async function () {
+      if (await prepareDaily()) openDailyCard();
+      else toast("每日一签加载失败，请重试");
+    });
+    dqBind();                              /* 点卡翻面 / 右上 ✕ 关闭（骨架静态，绑一次） */
     bind("authClose", closeAuth);
     bind("authMask", closeAuth);
     bind("authSubmit", submitAuth);

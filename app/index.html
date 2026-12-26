@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#f5f6f5">
+<meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <!-- iOS：加到主屏后图标底下只叫「阅迹」（不写的话取页面标题，会被截成看不懂的串）；
@@ -14,9 +14,9 @@
 <title>阅迹 ReadTrace</title>
 <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
 <link rel="apple-touch-icon" href="assets/logo-192.png">
-<link rel="stylesheet" href="styles.css?v=173">
-<link rel="stylesheet" href="upgrade.css?v=173">
-<link rel="stylesheet" href="login.css?v=173">
+<link rel="stylesheet" href="styles.css?v=179">
+<link rel="stylesheet" href="upgrade.css?v=179">
+<link rel="stylesheet" href="login.css?v=179">
 </head>
 <body data-theme="light">
 
@@ -25,7 +25,7 @@
     <img class="side-logo" src="assets/logo.svg" alt="阅迹 Logo">
     <div class="side-brand">阅迹 <em>ReadTrace</em></div>
     <h2>读过的，<br>都成为你。</h2>
-    <p>现代极简 · 原创阅读精灵小迹<br>保留全部真实功能的现代界面。</p>
+    <p>整理书架，写下阅读日记。</p>
     <ul class="side-tips">
       <li>点击书脊查看书卡，支持编辑与封面切换。</li>
       <li>底部四枚图标切换书架、日记、书单、我的。</li>
@@ -78,11 +78,6 @@
                  书架摆的仍是全部「实体书」（在读 + 已读），想读的不上架；这一格只在实体书
                  里再切一刀，不动上架规则（见 app.js 的 shelfBooks()）。
                  #191：新增按钮在标题那一行的右上角（#shNew）。 -->
-            <div class="segmented" id="shelfFilter" role="group" aria-label="按阅读状态筛选">
-              <button class="seg is-on" data-filter="all" type="button">全部</button>
-              <button class="seg" data-filter="reading" type="button">在读</button>
-              <button class="seg" data-filter="done" type="button">已读</button>
-            </div>
             <!-- #242：找书展开行（页头内联，不是新浮层、不占返回键层表）。
                  展开不自动聚焦（#226 键盘规矩）；结果点按 = 定位书脊 / 开详情。 -->
             <div class="shelf-find" id="shelfFind" aria-hidden="true">
@@ -95,6 +90,13 @@
           </header>
           <!-- #116：视频同款木书架 —— 柜子永远摆满层（没书就是五层空层，不再有指引文案），
                柜内独立滚动，底部一根可拖的滑动条在手机屏幕里上下滑着看整柜。 -->
+          <div class="rt-filter">
+            <div class="segmented" id="shelfFilter" role="group" aria-label="按阅读状态筛选">
+              <button class="seg is-on" data-filter="all" type="button">全部</button>
+              <button class="seg" data-filter="reading" type="button">在读</button>
+              <button class="seg" data-filter="done" type="button">已读</button>
+            </div>
+          </div>
           <div class="shelf-scroll" id="shelfScroll">
             <div class="cabinet" id="shelfGrid"></div>
             <!-- #206 筛到空：柜子照摆（空柜五层是 #116 的既有观感），只在柜面上压一句说明
@@ -204,7 +206,7 @@
               <input id="meCoverFile" type="file" accept="image/*" hidden>
             </div>
             <div class="me-profile">
-              <div class="avatar" id="avatar">阅</div>
+              <div class="avatar" id="avatar" role="button" tabindex="0" aria-label="个人资料">阅</div>
               <div class="me-identity">
                 <h1 class="me-nick" id="meName">未登录</h1>
                 <span class="me-wordmark">ReadTrace</span>
@@ -213,7 +215,7 @@
               <p class="me-intro">读过的，都成为你。</p>
               <div class="me-status">
                 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 6.1A8 8 0 0 1 19.5 9M4.5 15A8 8 0 0 0 17.9 17.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <p class="me-sub" id="meSub">点此登录或注册</p>
+                <button class="me-sub" id="meSub" type="button">点此登录或注册</button>
               </div>
               <button class="me-edit" id="meEdit" type="button" hidden>编辑资料</button>
               <button class="me-login" type="button">登录 / 注册</button>
@@ -225,8 +227,8 @@
 
           <!-- 快捷动作（#132）：玻璃胶囊；帮助与反馈开一张小浮层，不依赖邮件客户端 -->
           <div class="pillbar" id="mePills">
-            <button class="pillbtn" data-act="share" type="button"><span class="pill-ico is-green">↗</span><b>推荐给朋友</b></button>
-            <button class="pillbtn" data-act="help" type="button"><span class="pill-ico is-blue">✎</span><b>帮助与反馈</b></button>
+            <button class="pillbtn" data-act="share" type="button"><span class="pill-ico is-green"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M6 10H4v10h16V10h-2"/></svg></span><b>推荐给朋友</b></button>
+            <button class="pillbtn" data-act="help" type="button"><span class="pill-ico is-blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a4 4 0 0 1-4 4h-5l-6 3 1-4a4 4 0 0 1-3-4V8a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4zM8 9h7m-7 4h4"/></svg></span><b>帮助与反馈</b></button>
           </div>
 
           <!-- 发现新版本时才由 renderUpdateCard() 填内容，平时是空的 -->
@@ -234,11 +236,11 @@
 
           <div class="set-list" id="setList"></div>
 
-          <!-- 每日一签入口（#217）：页面底部整行按钮 —— 点开今天的签（诗句/名言配古画，
-               点卡片翻面看原文和白话译文）。每天换一张，看过的当天不再自动弹。 -->
+          <!-- 每日一签入口（#217）：页面底部整行按钮 —— 点开今天的签（诗句配免费风景图，
+               点卡片翻面看原文和白话译文）。#244 起每天首次启动也会自动推荐一次。 -->
           <button class="me-daily" id="meDaily" type="button" aria-label="查看今天的每日一签">
             <span class="me-daily-ico" aria-hidden="true">签</span>
-            <span class="me-daily-txt"><b>每日一签</b><i>看看今天的诗句与古画</i></span>
+            <span class="me-daily-txt"><b>每日一签</b><i>看看今天的诗句与风景</i></span>
             <span class="me-daily-go" aria-hidden="true">›</span>
           </button>
 
@@ -292,11 +294,17 @@
         <video id="isbnVideo" playsinline muted autoplay></video>
         <div class="isbn-scan-head">
           <button class="isbn-scan-close" id="isbnScanClose" type="button" aria-label="关闭扫码">✕</button>
-          <div class="isbn-scan-title">扫描 ISBN 条形码</div>
+          <div class="isbn-scan-title">扫描书号</div><button id="isbnTorch" type="button" aria-pressed="false" hidden>补光</button>
           <div class="isbn-scan-sub">把书背的条形码放进框内</div>
         </div>
         <div class="isbn-scan-frame"><span class="isbn-scan-line"></span></div>
-        <div class="isbn-scan-tip" id="isbnScanTip">正在打开相机…</div>
+        <div class="scan-error"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 17V9h9M34 9h9v8M5 31v8h9m20 0h9v-8M12 18v12m6-12v12m4-12v12m6-12v12m3-12v12m5-12v12"/></svg><b>相机暂时不可用</b><button type="button" class="scan-retry" id="isbnRetry">重新打开</button></div>
+        <div class="isbn-scan-tip" id="isbnScanTip" role="status">正在打开相机…</div>
+        <div class="scan-tools">
+          <button id="isbnChoose" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg>相册</button>
+          <button id="isbnTake" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9q0-2 2-2h2l2-3h6l2 3h2q2 0 2 2v9q0 2-2 2H5q-2 0-2-2Z"/><circle cx="12" cy="13" r="4"/></svg>拍照识别</button>
+          <button id="isbnManual" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8"/></svg>手动输入</button>
+        </div>
       </div>
 
       <!-- 书单详情浮层（#57 起书单由用户自建）：名字与简介就地可改，下面逐行列书目。
@@ -332,6 +340,7 @@
       <div class="sheet" id="aboutSheet" role="dialog" aria-modal="true" aria-label="关于阅迹" aria-hidden="true">
         <div class="sheet-scrim plain" id="aboutMask"></div>
         <div class="sheet-body about-body" id="aboutBody"></div>
+        <button class="sheet-close" type="button" aria-label="关闭">✕</button>
       </div>
 
       <!-- 帮助与反馈（#132）：三条常见问题 + 「问题反馈」/「隐私与协议」两个入口，
@@ -339,6 +348,7 @@
       <div class="sheet" id="helpSheet" role="dialog" aria-modal="true" aria-label="帮助与反馈" aria-hidden="true">
         <div class="sheet-scrim plain" id="helpMask"></div>
         <div class="sheet-body about-body" id="helpBody"></div>
+        <button class="sheet-close" type="button" aria-label="关闭">✕</button>
       </div>
 
       <!-- 阅迹报告（#211 轮2）：把全部实算数字绘成一张可存相册的长图。
@@ -348,6 +358,7 @@
       <div class="sheet" id="repSheet" role="dialog" aria-modal="true" aria-label="阅迹报告" aria-hidden="true">
         <div class="sheet-scrim plain" id="repMask"></div>
         <div class="sheet-body about-body" id="repBody"></div>
+        <button class="sheet-close" type="button" aria-label="关闭">✕</button>
       </div>
 
       <!-- 问题反馈（#193）：写文字 + 选最多 3 张图 + 留下自己的邮箱，发到开发者邮箱。
@@ -357,13 +368,15 @@
       <div class="sheet" id="fbSheet" role="dialog" aria-modal="true" aria-label="问题反馈" aria-hidden="true">
         <div class="sheet-scrim plain" id="fbMask"></div>
         <div class="sheet-body about-body fb-body" id="fbBody"></div>
+        <button class="sheet-close" type="button" aria-label="关闭">✕</button>
       </div>
 
       <!-- 每日一签（#216）：照搬诗歌项目「失焦单卡舞台」—— greige 舞台上唯一一张
-           1.64 比例的诗歌卡：真古画卡面（自适应墨色/scrim）、逐词浮现、指针倾斜；
-           点卡翻面 = 原文全文 + 白话译文同屏；「换一句」按作者交错轮转。
+           1.64 比例的诗歌卡：真风景图卡面（自适应墨色/scrim）、逐词浮现、指针倾斜；
+           点卡翻面 = 原文全文 + 白话译文同屏。#243 起每天固定一首（撤「换一句」，
+           背景换成 Pexels 免费风景图）；#244 恢复每天首次启动自动推荐一次。
            骨架是静态 HTML（交互只绑一次），内容由 app.js 的诗歌卡引擎填。
-           返回键先收它（closeTopOverlay 的 layers 表）；点底色 = 收下（明天见）。 -->
+           返回键先吞它（closeTopOverlay 的 layers 表）；✕ 是唯一关闭口（#217 口径不变）。 -->
       <div class="daily" id="dailyCard" role="dialog" aria-modal="true" aria-label="每日一签" aria-hidden="true">
         <div class="daily-scrim" id="dailyMask"></div>
         <div class="daily-stage" id="dailyStage">
@@ -403,13 +416,12 @@
                     </div>
                   </div>
                 </div>
+              </div>
+            </div>
                 <!-- 右上 ✕（#217）：唯一关闭口 —— 点底色/返回键都不收，只有点它才关 -->
                 <button class="dq-close" id="dqClose" type="button" aria-label="关闭每日一签">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
                 </button>
-              </div>
-            </div>
-            <button class="dq-swap" id="dqSwap" type="button">换一句</button>
           </div>
         </div>
       </div>
@@ -512,7 +524,7 @@
           <p class="auth-ok" id="authOk"></p>
           <button class="auth-submit" id="authSubmit" type="button">登录</button>
           <div class="auth-links">
-            <button class="auth-link" id="authToRegister" type="button">没有账号？用邀请码注册</button>
+            <button class="auth-link" id="authToRegister" type="button">邀请码注册</button>
             <button class="auth-link" id="authToRecover" type="button">忘记密码</button>
             <button class="auth-link" id="authToLogin" type="button" hidden>返回登录</button>
           </div>
@@ -531,8 +543,9 @@
         <!-- ① 登录门（登录 / 注册 / 找回三模式同屏切换） -->
         <section class="obd-step is-on" data-step="login">
           <div class="obd-col">
-            <!-- 品牌标（#169）：原先是「阅」字，用户要求换图标 —— 用应用自己的图标
-                 cover.png（白卡圆角是烘进 PNG 的，四角透明）。 -->
+            <!-- 品牌标（#169）：原先是「阅」字，用户要求换图标 —— 用应用自己的图标。
+                 2026-12-26 起换成黑白折页标 logo.svg（黑瓷砖 + 白折页）；旧注释说的 cover.png
+                 已退役，只留作老客户端的缓存兜底，别再拿它当品牌图。 -->
             <img class="obd-brand" src="assets/logo.svg" alt="" width="68" height="68" draggable="false">
             <h1 class="obd-h" id="obTitle">欢迎回来</h1>
             <p class="obd-sub" id="obSub">邮箱 + 密码，数据跟着账号走。</p>
@@ -554,7 +567,7 @@
             <p class="obd-err" id="obErr" role="alert"></p>
             <button class="obd-btn" id="obGo" type="button">登录</button>
             <div class="obd-links">
-              <button class="obd-link" id="obToReg" type="button">没有账号？用邀请码注册</button>
+              <button class="obd-link" id="obToReg" type="button">邀请码注册</button>
               <button class="obd-link" id="obToRec" type="button">忘记密码</button>
               <button class="obd-link" id="obToLogin" type="button" hidden>返回登录</button>
             </div>
@@ -577,12 +590,9 @@
         <!-- ③ 欢迎 -->
         <section class="obd-step" data-step="welcome">
           <div class="obd-col">
-            <div class="obd-art" aria-hidden="true">
-              <i class="obd-dot d1"></i><i class="obd-dot d2"></i><i class="obd-dot d3"></i><i class="obd-dot d4"></i>
-              <div class="obd-mark">📖</div>
-            </div>
+            <img class="welcome-sign" src="assets/logo.svg" alt="">
             <h1 class="obd-h">欢迎来到阅迹</h1>
-            <p class="obd-sub">记录你的每一页</p>
+            <p class="obd-sub">从第一本书，写到下一页。</p>
             <button class="obd-btn" id="obWlGo" type="button">开始使用</button>
           </div>
         </section>
@@ -740,7 +750,7 @@
         </div>
         <div class="launch-word">阅迹</div>
         <div class="launch-sub">ReadTrace</div>
-        <button class="launch-btn" id="launchBtn" type="button">Get started</button>
+        <button class="launch-btn" id="launchBtn" type="button">开始使用</button>
         <button class="launch-skip" id="launchSkip" type="button">跳过</button>
       </div>
       <!-- 封面裁剪台（#92）：选完图先裁成 3:4 书封比例再存 —— 书架上只写书名，
@@ -814,16 +824,17 @@
      相册那份不带 capture，拍照那份带 —— Capacitor 会按它分流到系统相机。 -->
   <input type="file" id="coverAlbum" accept="image/*" hidden>
   <input type="file" id="coverCam" accept="image/*" capture="environment" hidden>
+  <input type="file" id="isbnAlbum" accept="image/*" hidden>
   <input type="file" id="isbnCam" accept="image/*" capture="environment" hidden>
   <!-- 日记封面图（#161）：不随任何面板重建，change 监听只注册一次（同书封面那条理由）。 -->
   <input type="file" id="heroPhoto" accept="image/*" hidden>
 
-<!-- 诗歌语料（#216，4090 条）：外置 classic script（file:// 无 fetch 也能挂），
+<!-- 诗歌语料（#216，4091 条）：外置 classic script（file:// 无 fetch 也能挂），
      必须在 app.js 之前 —— 择卡引擎在 IIFE 里同步读 window.__CORPUS__。 -->
-<script src="assets/zxing-browser.min.js"></script>
-      <script src="assets/daily/corpus.js?v=173"></script>
+<script type="text/plain" id="isbnDecoder" data-src="assets/zxing-browser.min.js"></script>
+      <script type="text/plain" id="dailyCorpus" data-src="assets/daily/corpus.js?v=179"></script>
 <script src="config.js"></script>
-<script src="app.js?v=173"></script>
+<script src="app.js?v=179"></script>
 <svg class="rt-defs" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
   <filter id="rtGlass" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
     <feImage href="data:image/png;base64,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" xlink:href="data:image/png;base64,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" preserveAspectRatio="none" x="0%" y="0%" width="100%" height="100%" result="m"/>
@@ -838,7 +849,7 @@
   <linearGradient id="rtIcBooklist" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7FA985" stop-opacity=".62"/><stop offset="1" stop-color="#4E7D57" stop-opacity=".30"/></linearGradient>
   <linearGradient id="rtIcMe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A8845C" stop-opacity=".78"/><stop offset="1" stop-color="#4E3A26" stop-opacity=".42"/></linearGradient>
 </svg>
-<script src="upgrade.js?v=173"></script>
-<script src="login-motion.js?v=173"></script>
+<script src="upgrade.js?v=179"></script>
+<script src="login-motion.js?v=179"></script>
 </body>
 </html>
